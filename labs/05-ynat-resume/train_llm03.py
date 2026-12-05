@@ -96,7 +96,7 @@ def main():
         tokenizer.pad_token = tokenizer.eos_token
     quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_use_double_quant=True,
                                bnb_4bit_quant_type='nf4', bnb_4bit_compute_dtype=torch.bfloat16)
-    model = AutoModelForMultimodalLM.from_pretrained(args.model, local_files_only=True,
+    model = AutoModelForMultimodalLM.from_pretrained(args.model, local_files_only=True, use_kernels=False,
         dtype=torch.bfloat16, quantization_config=quant, device_map='cuda:0', attn_implementation='eager')
     print('SAT_PHASE baseline_eval', flush=True)
     before = evaluate(model, tokenizer, args.output / 'before.json')

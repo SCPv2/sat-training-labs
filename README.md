@@ -80,6 +80,6 @@ ynat-resume은 Object Storage에 3단계 체크포인트를 저장하고 첫 프
 
 ## Object Storage 연결 설정
 
-실습은 S3 호환 API로 Object Storage에 접근합니다. `boto3`와 `s3://` 표기는 해당 API·경로 형식을 뜻합니다. 실행 환경에서 리전·인증을 제공하며, 별도 엔드포인트가 필요한 경우 `S3_ENDPOINT_URL`로 지정합니다. 02~05 랩은 이 값이 없으면 SDK 기본 엔드포인트를 사용합니다. SDK 호환 환경 변수인 `AWS_REGION`과 `AWS_DEFAULT_REGION`은 그대로 지원합니다. 체크포인트와 결과 경로는 각각 `SAT_CHECKPOINT_URI`, `SAT_OUTPUT_URI`로 전달할 수 있습니다.
+실습은 S3 호환 API로 Object Storage에 접근합니다. `boto3`와 `s3://` 표기는 해당 API·경로 형식을 뜻합니다. 실행 환경에서 인증을 제공하며, 별도 엔드포인트가 필요한 경우 `S3_ENDPOINT_URL`로 지정합니다. 02~05 랩은 이 값이 없으면 SDK 기본 엔드포인트를 사용합니다. 02~05 랩의 연결 리전은 `us-east-1`로 고정합니다. 체크포인트와 결과 경로는 각각 `SAT_CHECKPOINT_URI`, `SAT_OUTPUT_URI`로 전달할 수 있습니다.
 
 01-demo-main의 삼성 SCP Object Storage 기본 설정은 별도로 유지합니다.

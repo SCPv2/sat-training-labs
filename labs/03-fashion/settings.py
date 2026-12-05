@@ -8,8 +8,7 @@ from botocore.config import Config
 
 def s3_client():
     endpoint = os.environ.get('S3_ENDPOINT_URL') or None
-    region = os.environ.get('AWS_REGION') or os.environ.get('AWS_DEFAULT_REGION') or 'us-east-1'
-    options = {'endpoint_url': endpoint, 'region_name': region,
+    options = {'endpoint_url': endpoint, 'region_name': 'us-east-1',
                'config': Config(signature_version='s3v4',
                                 connect_timeout=20, read_timeout=120,
                                 retries={'max_attempts': 3})}

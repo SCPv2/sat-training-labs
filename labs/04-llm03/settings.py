@@ -1,4 +1,4 @@
-"""Runtime configuration for AWS S3 or an explicit S3-compatible endpoint."""
+"""Runtime configuration for S3-compatible Object Storage."""
 import os
 from urllib.parse import urlparse
 
@@ -26,7 +26,7 @@ def s3_client():
             if host not in entries:
                 entries.append(host)
             os.environ[name] = ','.join(entries)
-    # Boto3 resolves EC2 instance roles, task roles, or environment credentials.
+    # Boto3 resolves workload roles or environment credentials.
     # No account key is embedded in the training image or source code.
     return boto3.client('s3', **options)
 

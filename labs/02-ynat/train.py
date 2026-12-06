@@ -171,10 +171,23 @@ def main():
     parser.add_argument('--checkpoint-steps', type=int, default=20)
     parser.add_argument('--checkpoint-uri', default=None)
     parser.add_argument('--output-uri', default=None)
+    parser.add_argument('--learning-rate', type=float)
+    parser.add_argument('--lora-dropout', type=float)
+    parser.add_argument('--weight-decay', type=float)
     args = parser.parse_args()
     quality_run = args.epochs is not None
     if quality_run and args.task != 'text':
         parser.error('--epochs is supported only for YNAT text training')
+    tuning = {key: getattr(args, key) for key in ('learning_rate', 'lora_dropout', 'weight_decay')
+              if getattr(args, key) is not None}
+    if tuning and not quality_run:
+        parser.error('Hyperparameter overrides require YNAT --epochs mode')
+    learning_rate = tuning.get('learning_rate', 1e-4 if quality_run else 2e-4)
+    lora_dropout = tuning.get('lora_dropout', 0.05)
+    weight_decay = tuning.get('weight_decay', 0.0)
+    if not (math.isfinite(learning_rate) and learning_rate > 0
+            and 0 <= lora_dropout < 1 and math.isfinite(weight_decay) and weight_decay >= 0):
+        parser.error('Invalid learning rate, LoRA dropout, or weight decay')
     for name in ('steps', 'epochs', 'train_count', 'eval_count', 'checkpoint_steps'):
         value = getattr(args, name)
         if value is not None and value <= 0:
@@ -214,6 +227,10 @@ def main():
     recipe = ('qlora-r16-language-linear-bf16-lr1e-4-warmup3pct-accum4-v1' if quality_run
               else 'qlora-r8-bf16-lr2e-4-batch1-accum4-v1')
     quality_fingerprint = {'epochs': args.epochs, 'test_sha256': test_hash} if quality_run else {}
+    if tuning:
+        recipe = 'qlora-r16-language-linear-bf16-warmup3pct-accum4-tunable-v1'
+        quality_fingerprint.update(learning_rate=learning_rate, lora_dropout=lora_dropout,
+                                   weight_decay=weight_decay)
     fingerprint = training_fingerprint(model='google/gemma-4-E2B-it', task=args.task,
         train_sha256=train_hash, train_count=len(train), steps=args.steps,
         recipe=recipe, **quality_fingerprint)
@@ -239,7 +256,7 @@ def main():
     if not targets:
         raise ValueError('Gemma language attention projections not found')
     rank = 16 if quality_run else 8
-    model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=2 * rank, lora_dropout=0.05,
+    model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=2 * rank, lora_dropout=lora_dropout,
                                             target_modules=targets, task_type='CAUSAL_LM'))
     model.config.get_text_config().use_cache = False
     accumulation_steps = 4
@@ -252,7 +269,7 @@ def main():
         args=TrainingArguments(output_dir=str(out / 'checkpoints'), max_steps=args.steps or -1,
             num_train_epochs=args.epochs or 3,
             per_device_train_batch_size=1, gradient_accumulation_steps=accumulation_steps,
-            learning_rate=1e-4 if quality_run else 2e-4,
+            learning_rate=learning_rate, weight_decay=weight_decay,
             warmup_steps=warmup_steps,
             bf16=True, gradient_checkpointing=True,
             gradient_checkpointing_kwargs={'use_reentrant': False}, logging_steps=5,
@@ -276,7 +293,8 @@ def main():
         'resumed_from_step': int(checkpoint.name.rsplit('-', 1)[1]) if checkpoint else None,
         'checkpoint_uri': checkpoint_uri, 'output_uri': output_uri}
     if quality_run:
-        summary.update(recipe=recipe, requested_epochs=args.epochs,
+        summary.update(recipe=recipe, requested_epochs=args.epochs, learning_rate=learning_rate,
+                       lora_dropout=lora_dropout, weight_decay=weight_decay,
                        excluded_train_overlap=excluded_overlap,
                        accuracy_target=0.90, accuracy_target_met=after['accuracy'] >= 0.90)
     (out / 'comparison.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2))

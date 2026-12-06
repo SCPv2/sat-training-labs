@@ -5,8 +5,7 @@ Job별 실습 코드와 Dockerfile입니다. 모델과 데이터는 실행 시 �
 - [01-demo-main](labs/01-demo-main/) → ghcr.io/scpv2/sat-training-labs:demo-main-cuda
 - [02-ynat](labs/02-ynat/) → ghcr.io/scpv2/sat-training-labs:ynat-cuda
 - [03-fashion](labs/03-fashion/) → ghcr.io/scpv2/sat-training-labs:fashion-cuda
-- [04-llm03](labs/04-llm03/) → ghcr.io/scpv2/sat-training-labs:llm03-cuda
-- [05-ynat-resume](labs/05-ynat-resume/) → ghcr.io/scpv2/sat-training-labs:ynat-resume-cuda
+- [04-ynat-resume](labs/04-ynat-resume/) → ghcr.io/scpv2/sat-training-labs:ynat-resume-cuda
 
 ## 데모 실행 가이드
 
@@ -42,17 +41,7 @@ python /lesson/train.py --task text --bundle /bundle --model /model --output /ou
 python /lesson/train.py --task image --bundle /bundle --model /model --output /output --steps 5 --train-count 100 --eval-count 10 --checkpoint-steps 5
 ~~~
 
-### 04. llm03
-
-이미지 ghcr.io/scpv2/sat-training-labs:llm03-cuda
-
-명령
-
-~~~bash
-python /lesson/train_llm03.py --model /model --dataset /dataset/train.jsonl --output /output/llm03 --steps 5 --checkpoint-steps 5
-~~~
-
-### 05. ynat-resume
+### 04. ynat-resume
 
 이미지 ghcr.io/scpv2/sat-training-labs:ynat-resume-cuda
 
@@ -64,14 +53,13 @@ python /lesson/checkpoint_resume_case.py --steps 6 --checkpoint-steps 3 --train-
 
 ## 2026-12-05 실행 검증
 
-5개 Job을 순차적으로 짧게 실행하고 GPU 학습, Object Storage 결과 저장, 데모의 결과 가져오기를 확인했습니다. 결과 파일의 크기·SHA256과 실제 실행 이미지의 digest도 검증했습니다. 이 실행은 동작을 확인하는 짧은 실습이며, 모델 품질 개선을 입증하는 평가와는 구분합니다.
+현재 저장소의 4개 Job을 순차적으로 짧게 실행하고 GPU 학습, Object Storage 결과 저장, 데모의 결과 가져오기를 확인했습니다. 결과 파일의 크기·SHA256과 실제 실행 이미지의 digest도 검증했습니다. 이 실행은 동작을 확인하는 짧은 실습이며, 모델 품질 개선을 입증하는 평가와는 구분합니다.
 
 | Job | 상태 | 검증한 결과 파일 |
 |---|---|---:|
 | [demo-main](https://sat.cloudsecuritylab.co.kr/local#jobs/9e5c04a7fe3340e29011c87662c586dd) | Succeeded | 17 |
 | [ynat](https://sat.cloudsecuritylab.co.kr/local#jobs/8dc67d215f5444d0a1f4ace006395e76) | Succeeded | 12 |
 | [fashion](https://sat.cloudsecuritylab.co.kr/local#jobs/d1931f49b5724d12a223f983f850271c) | Succeeded | 12 |
-| [llm03](https://sat.cloudsecuritylab.co.kr/local#jobs/e0bd0c4f17224aa6acbe95bc00296830) | Succeeded | 11 |
 | [ynat-resume](https://sat.cloudsecuritylab.co.kr/local#jobs/1840efc127b84b02a9649e909a76134b) | Succeeded | 13 |
 
 ynat-resume은 Object Storage에 3단계 체크포인트를 저장하고 첫 프로세스를 의도적으로 중단한 뒤, 새 프로세스에서 3단계를 복원해 6단계까지 완료했습니다.

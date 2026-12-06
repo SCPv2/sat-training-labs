@@ -21,10 +21,8 @@ jobs:
             directory: 02-ynat
           - job: fashion
             directory: 03-fashion
-          - job: llm03
-            directory: 04-llm03
           - job: ynat-resume
-            directory: 05-ynat-resume
+            directory: 04-ynat-resume
     steps:
       - uses: actions/checkout@v4
       - name: Build

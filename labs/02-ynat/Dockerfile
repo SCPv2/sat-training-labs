@@ -2,5 +2,5 @@ FROM pytorch/pytorch:2.10.0-cuda12.6-cudnn9-runtime@sha256:4ec910830ec6c3b837d56
 WORKDIR /lesson
 COPY requirements.txt ./
 RUN pip install --break-system-packages --no-cache-dir -r requirements.txt
-COPY checkpointing.py storage.py settings.py train_llm03.py train.py ./
+COPY checkpointing.py storage.py settings.py train.py ./
 ENV PYTHONUNBUFFERED=1

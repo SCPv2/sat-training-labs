@@ -5,6 +5,7 @@ import hashlib
 import json
 import random
 import time
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,16 @@ def balanced_subset(rows, class_count, limit):
         if not added:
             break
     return selected
+
+
+def select_quality_training_rows(train, test, limit):
+    def title_key(row):
+        return ' '.join(unicodedata.normalize('NFKC', row['title']).casefold().split())
+
+    holdout_titles = {title_key(row) for row in test}
+    candidates = [row for row in train if title_key(row) not in holdout_titles]
+    random.Random(42).shuffle(candidates)
+    return candidates[:limit], len(train) - len(candidates)
 
 
 def picture(row):
@@ -150,14 +161,27 @@ def main():
     parser.add_argument('--bundle', type=Path, default=Path('/bundle'))
     parser.add_argument('--model', type=Path, default=Path('/model'))
     parser.add_argument('--output', type=Path, default=Path('/output'))
-    parser.add_argument('--steps', type=int, default=80)
-    parser.add_argument('--train-count', type=int, default=700)
-    parser.add_argument('--eval-count', type=int, default=50)
+    duration = parser.add_mutually_exclusive_group()
+    duration.add_argument('--steps', type=int)
+    duration.add_argument('--epochs', type=int, default=None,
+                          help='YNAT quality run: train for full passes over the available rows')
+    parser.add_argument('--train-count', type=int)
+    parser.add_argument('--eval-count', type=int)
     parser.add_argument('--checkpoint-steps', type=int, default=20)
     parser.add_argument('--checkpoint-uri', default=None)
     parser.add_argument('--output-uri', default=None)
     args = parser.parse_args()
-    assert args.steps > 0 and args.eval_count > 0 and args.checkpoint_steps > 0
+    quality_run = args.epochs is not None
+    if quality_run and args.task != 'text':
+        parser.error('--epochs is supported only for YNAT text training')
+    for name in ('steps', 'epochs', 'train_count', 'eval_count', 'checkpoint_steps'):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            parser.error(f'--{name.replace("_", "-")} must be positive')
+    if not quality_run:
+        args.steps = args.steps or 80
+        args.train_count = args.train_count or 700
+        args.eval_count = args.eval_count or 50
     assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     random.seed(42)
     torch.manual_seed(42)
@@ -167,18 +191,31 @@ def main():
     train, labels, train_hash = split(args.bundle, args.task, 'train')
     test, test_labels, test_hash = split(args.bundle, args.task, 'test')
     assert labels == test_labels
-    if args.task == 'image':
+    excluded_overlap = 0
+    if quality_run:
+        train, excluded_overlap = select_quality_training_rows(train, test, args.train_count)
+        if {row['label'] for row in train} != set(range(len(labels))):
+            raise ValueError('Quality training requires examples for every YNAT class')
+        if args.eval_count is not None and args.eval_count > len(test):
+            raise ValueError('Not enough held-out examples for the requested evaluation')
+        test = test[:args.eval_count]
+    elif args.task == 'image':
         train = balanced_subset(train, len(labels), args.train_count)
         test = balanced_subset(test, len(labels), args.eval_count)
     else:
         train, test = train[:args.train_count], test[:args.eval_count]
+    if not train or not test:
+        raise ValueError('The training and test splits must both contain examples')
     checkpoint_uri = storage_uri(args.checkpoint_uri, 'SAT_CHECKPOINT_URI')
     output_uri = storage_uri(args.output_uri, 'SAT_OUTPUT_URI')
     if checkpoint_uri and output_uri and checkpoint_uri.rstrip('/') == output_uri.rstrip('/'):
         raise ValueError('Checkpoint and result S3 prefixes must differ')
+    recipe = ('qlora-r16-language-linear-bf16-lr1e-4-warmup3pct-accum4-v1' if quality_run
+              else 'qlora-r8-bf16-lr2e-4-batch1-accum4-v1')
+    quality_fingerprint = {'epochs': args.epochs, 'test_sha256': test_hash} if quality_run else {}
     fingerprint = training_fingerprint(model='google/gemma-4-E2B-it', task=args.task,
         train_sha256=train_hash, train_count=len(train), steps=args.steps,
-        recipe='qlora-r8-bf16-lr2e-4-batch1-accum4-v1')
+        recipe=recipe, **quality_fingerprint)
     checkpoint, store = prepare_resume(out / 'checkpoints', checkpoint_uri, fingerprint)
     if checkpoint:
         print(json.dumps({'resuming_from': checkpoint.name, 'source': 's3' if store else 'local'}), flush=True)
@@ -192,21 +229,28 @@ def main():
     print('SAT_PHASE baseline_eval', flush=True)
     before = evaluate(model, processor, test, args.task, labels, out / 'before.json')
     model = prepare_model_for_kbit_training(model)
+    projections = ('q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj')
+    if not quality_run:
+        projections = ('q_proj', 'v_proj')
     targets = [name for name, layer in model.named_modules()
-               if 'language_model' in name and name.endswith(('q_proj', 'v_proj'))
+               if 'language_model' in name and name.endswith(projections)
                and isinstance(layer, torch.nn.Linear)]
     if not targets:
         raise ValueError('Gemma language attention projections not found')
-    model = get_peft_model(model, LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05,
+    rank = 16 if quality_run else 8
+    model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=2 * rank, lora_dropout=0.05,
                                             target_modules=targets, task_type='CAUSAL_LM'))
     model.config.get_text_config().use_cache = False
     trainer = Trainer(model=model, train_dataset=Rows(train),
         data_collator=collate(processor, args.task, labels),
-        args=TrainingArguments(output_dir=str(out / 'checkpoints'), max_steps=args.steps,
-            per_device_train_batch_size=1, gradient_accumulation_steps=4, learning_rate=2e-4,
+        args=TrainingArguments(output_dir=str(out / 'checkpoints'), max_steps=args.steps or -1,
+            num_train_epochs=args.epochs or 3,
+            per_device_train_batch_size=1, gradient_accumulation_steps=4,
+            learning_rate=1e-4 if quality_run else 2e-4,
+            warmup_ratio=0.03 if quality_run else 0,
             bf16=True, gradient_checkpointing=True,
             gradient_checkpointing_kwargs={'use_reentrant': False}, logging_steps=5,
-            save_strategy='steps', save_steps=min(args.checkpoint_steps, args.steps),
+            save_strategy='steps', save_steps=min(args.checkpoint_steps, args.steps or args.checkpoint_steps),
             save_total_limit=2, save_only_model=False, report_to='none',
             remove_unused_columns=False, label_names=['labels']),
         callbacks=[S3CheckpointCallback(store, fingerprint)] if store else None)
@@ -219,12 +263,16 @@ def main():
     print('SAT_PHASE final_eval', flush=True)
     after = evaluate(model, processor, test, args.task, labels, out / 'after.json')
     summary = {'task': args.task, 'model': 'google/gemma-4-E2B-it', 'method': 'QLoRA',
-        'steps': args.steps, 'train_count': len(train), 'test_count': len(test),
+        'steps': trainer.state.global_step, 'train_count': len(train), 'test_count': len(test),
         'train_sha256': train_hash, 'test_sha256': test_hash,
         'before': before, 'after': after, 'accuracy_delta_pp': 100 * (after['accuracy'] - before['accuracy']),
         'gpu': torch.cuda.get_device_name(0), 'elapsed_seconds': time.time() - started,
         'resumed_from_step': int(checkpoint.name.rsplit('-', 1)[1]) if checkpoint else None,
         'checkpoint_uri': checkpoint_uri, 'output_uri': output_uri}
+    if quality_run:
+        summary.update(recipe=recipe, requested_epochs=args.epochs,
+                       excluded_train_overlap=excluded_overlap,
+                       accuracy_target=0.90, accuracy_target_met=after['accuracy'] >= 0.90)
     (out / 'comparison.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     if output_uri:
         uploaded = upload_results(output_uri, out)

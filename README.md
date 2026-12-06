@@ -31,6 +31,12 @@ python /work/train.py --max-steps 10 --eval-samples 20
 python /lesson/train.py --task text --bundle /bundle --model /model --output /output --steps 5 --train-count 100 --eval-count 10 --checkpoint-steps 5
 ~~~
 
+정확도 개선 실험은 학습용 제목 전체를 최대 3회 순회하고, 기존과 같은 테스트 파일의 앞 140건으로 학습 전후를 평가합니다. 평가 제목과 중복되는 학습 제목은 학습에서 제외합니다. 비교 결과는 `text/comparison.json`에서 확인합니다.
+
+~~~bash
+python /lesson/train.py --task text --bundle /bundle --model /model --output /output --epochs 3 --eval-count 140 --checkpoint-steps 100
+~~~
+
 ### 03. fashion
 
 이미지 ghcr.io/scpv2/sat-training-labs:fashion-cuda

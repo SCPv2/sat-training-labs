@@ -173,6 +173,7 @@ def main():
     parser.add_argument('--checkpoint-uri', default=None)
     parser.add_argument('--output-uri', default=None)
     parser.add_argument('--learning-rate', type=float)
+    parser.add_argument('--lora-rank', type=int)
     parser.add_argument('--lora-dropout', type=float)
     parser.add_argument('--weight-decay', type=float)
     parser.add_argument('--neftune-noise-alpha', type=float)
@@ -181,11 +182,14 @@ def main():
     if quality_run and args.task != 'text':
         parser.error('--epochs is supported only for YNAT text training')
     tuning = {key: getattr(args, key) for key in
-              ('learning_rate', 'lora_dropout', 'weight_decay', 'neftune_noise_alpha')
+              ('learning_rate', 'lora_rank', 'lora_dropout', 'weight_decay', 'neftune_noise_alpha')
               if getattr(args, key) is not None}
     if tuning and not quality_run:
         parser.error('Hyperparameter overrides require YNAT --epochs mode')
     learning_rate = tuning.get('learning_rate', 1e-4 if quality_run else 2e-4)
+    rank = tuning.get('lora_rank', 16 if quality_run else 8)
+    if rank <= 0:
+        parser.error('--lora-rank must be positive')
     lora_dropout = tuning.get('lora_dropout', 0.05)
     weight_decay = tuning.get('weight_decay', 0.0)
     if args.neftune_noise_alpha is not None and not (
@@ -235,7 +239,7 @@ def main():
               else 'qlora-r8-bf16-lr2e-4-batch1-accum4-v1')
     quality_fingerprint = {'epochs': args.epochs, 'test_sha256': test_hash} if quality_run else {}
     if tuning:
-        recipe = 'qlora-r16-language-linear-bf16-warmup3pct-accum4-tunable-v1'
+        recipe = f'qlora-r{rank}-language-linear-bf16-warmup3pct-accum4-tunable-v1'
         quality_fingerprint.update(learning_rate=learning_rate, lora_dropout=lora_dropout,
                                    weight_decay=weight_decay)
         if args.neftune_noise_alpha is not None:
@@ -264,7 +268,6 @@ def main():
                and isinstance(layer, torch.nn.Linear)]
     if not targets:
         raise ValueError('Gemma language attention projections not found')
-    rank = 16 if quality_run else 8
     model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=2 * rank, lora_dropout=lora_dropout,
                                             target_modules=targets, task_type='CAUSAL_LM'))
     model.config.get_text_config().use_cache = False
@@ -304,7 +307,7 @@ def main():
         'checkpoint_uri': checkpoint_uri, 'output_uri': output_uri}
     if quality_run:
         summary.update(recipe=recipe, requested_epochs=args.epochs, learning_rate=learning_rate,
-                       lora_dropout=lora_dropout, weight_decay=weight_decay,
+                       lora_rank=rank, lora_dropout=lora_dropout, weight_decay=weight_decay,
                        neftune_noise_alpha=args.neftune_noise_alpha,
                        excluded_train_overlap=excluded_overlap,
                        accuracy_target=0.90, accuracy_target_met=after['accuracy'] >= 0.90)

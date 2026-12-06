@@ -19,7 +19,7 @@ jobs:
           DOCKERFILE
           docker run --rm --entrypoint python "$image" /lesson/train.py --help
           docker run --rm --entrypoint python "$image" /lesson/select_checkpoint.py --help
-          docker run --rm --entrypoint python "$image" -c 'from transformers import TrainingArguments; TrainingArguments(output_dir="/tmp/sat-check", warmup_steps=48, num_train_epochs=3, use_cpu=True)'
+          docker run --rm --entrypoint python "$image" -c 'from transformers import TrainingArguments; TrainingArguments(output_dir="/tmp/sat-check", warmup_steps=32, neftune_noise_alpha=5, num_train_epochs=3, use_cpu=True)'
       - name: Publish candidate
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -15,9 +15,10 @@ jobs:
           image="ghcr.io/scpv2/sat-training-labs:ynat-accuracy-${GITHUB_SHA:0:12}"
           docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" -f - labs/02-ynat <<'DOCKERFILE'
           FROM ghcr.io/scpv2/sat-training-labs@sha256:10cc3dce90061022d61fdd9b23ebe1bca8cf47ea70b2553578b200e86c280a2e
-          COPY train.py /lesson/train.py
+          COPY train.py select_checkpoint.py /lesson/
           DOCKERFILE
           docker run --rm --entrypoint python "$image" /lesson/train.py --help
+          docker run --rm --entrypoint python "$image" /lesson/select_checkpoint.py --help
           docker run --rm --entrypoint python "$image" -c 'from transformers import TrainingArguments; TrainingArguments(output_dir="/tmp/sat-check", warmup_steps=48, num_train_epochs=3, use_cpu=True)'
       - name: Publish candidate
         env:

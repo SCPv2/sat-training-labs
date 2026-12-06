@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import random
 import time
 import unicodedata
@@ -241,13 +242,18 @@ def main():
     model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=2 * rank, lora_dropout=0.05,
                                             target_modules=targets, task_type='CAUSAL_LM'))
     model.config.get_text_config().use_cache = False
+    accumulation_steps = 4
+    warmup_steps = (
+        math.ceil(math.ceil(len(train) / accumulation_steps) * args.epochs * 0.03)
+        if quality_run else 0
+    )
     trainer = Trainer(model=model, train_dataset=Rows(train),
         data_collator=collate(processor, args.task, labels),
         args=TrainingArguments(output_dir=str(out / 'checkpoints'), max_steps=args.steps or -1,
             num_train_epochs=args.epochs or 3,
-            per_device_train_batch_size=1, gradient_accumulation_steps=4,
+            per_device_train_batch_size=1, gradient_accumulation_steps=accumulation_steps,
             learning_rate=1e-4 if quality_run else 2e-4,
-            warmup_ratio=0.03 if quality_run else 0,
+            warmup_steps=warmup_steps,
             bf16=True, gradient_checkpointing=True,
             gradient_checkpointing_kwargs={'use_reentrant': False}, logging_steps=5,
             save_strategy='steps', save_steps=min(args.checkpoint_steps, args.steps or args.checkpoint_steps),

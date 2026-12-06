@@ -113,7 +113,7 @@ def collate(processor, task, labels):
     return inner
 
 
-def evaluate(model, processor, rows, task, labels, destination):
+def evaluate(model, processor, rows, task, labels, destination, num_beams=1):
     gold, pred, details = [], [], []
     model.eval()
     with torch.inference_mode():
@@ -122,6 +122,7 @@ def evaluate(model, processor, rows, task, labels, destination):
             images = [picture(row)] if task == 'image' else None
             batch = processor(text=[prompt], images=images, return_tensors='pt').to('cuda')
             result = model.generate(**batch, max_new_tokens=24, do_sample=False, disable_compile=True,
+                                    num_beams=num_beams,
                                     pad_token_id=processor.tokenizer.pad_token_id)
             raw = processor.batch_decode(result[:, batch['input_ids'].shape[-1]:], skip_special_tokens=True)[0].strip()
             label = raw.splitlines()[0].strip().rstrip('.。') if raw else ''

@@ -35,10 +35,11 @@ def main():
     parser.add_argument('--checkpoint-source', required=True)
     parser.add_argument('--baseline-source', required=True)
     parser.add_argument('--candidate-steps', type=int, nargs='+', required=True)
+    parser.add_argument('--candidate-beams', type=int, nargs='+', default=[1])
     parser.add_argument('--eval-count', type=int, default=140)
     args = parser.parse_args()
-    if args.eval_count < 1 or min(args.candidate_steps) < 1:
-        parser.error('Evaluation count and candidate steps must be positive')
+    if args.eval_count < 1 or min(args.candidate_steps) < 1 or min(args.candidate_beams) < 1:
+        parser.error('Evaluation count, candidate steps and beam counts must be positive')
     started = time.time()
     out = args.output / 'text'
     out.mkdir(parents=True, exist_ok=True)
@@ -85,14 +86,19 @@ def main():
             else:
                 model.load_adapter(local, adapter_name=name)
             model.set_adapter(name)
-            metrics = evaluate(model, processor, validation, 'text', labels, local / 'validation.json')
-            validation_metrics[step] = metrics
-            print(json.dumps({'candidate_step':step,'validation_metrics':metrics}), flush=True)
-        selected = max(validation_metrics, key=lambda step: (
-            validation_metrics[step]['accuracy'], validation_metrics[step]['macro_f1'], -step))
+            for beams in sorted(set(args.candidate_beams)):
+                metrics = evaluate(model, processor, validation, 'text', labels,
+                                   local / f'validation-beams-{beams}.json', num_beams=beams)
+                validation_metrics[step, beams] = metrics
+                print(json.dumps({'candidate_step':step,'candidate_beams':beams,
+                                  'validation_metrics':metrics}), flush=True)
+        selected, selected_beams = max(validation_metrics, key=lambda candidate: (
+            validation_metrics[candidate]['accuracy'], validation_metrics[candidate]['macro_f1'],
+            -candidate[1], -candidate[0]))
         model.set_adapter(f'checkpoint-{selected}')
         print('SAT_PHASE final_eval', flush=True)
-        after = evaluate(model, processor, test, 'text', labels, out / 'after.json')
+        after = evaluate(model, processor, test, 'text', labels, out / 'after.json',
+                         num_beams=selected_beams)
         adapter = out / 'adapter'
         adapter.mkdir()
         for source in (Path(directory) / f'checkpoint-{selected}').glob('adapter_*'):
@@ -105,7 +111,13 @@ def main():
         'before':before['metrics'],'after':after,
         'accuracy_delta_pp':100 * (after['accuracy'] - before['metrics']['accuracy']),
         'accuracy_target':0.90,'accuracy_target_met':after['accuracy'] >= 0.90,
-        'validation_sha256':validation_hash,'validation_metrics':validation_metrics,
+        'validation_sha256':validation_hash,'selected_num_beams':selected_beams,
+        'validation_metrics':{step:metrics for (step, beams), metrics in validation_metrics.items()
+                              if beams == selected_beams},
+        'validation_generation_candidates':[
+            {'step':step,'num_beams':beams,'metrics':metrics}
+            for (step, beams), metrics in validation_metrics.items()
+        ],
         'gpu':torch.cuda.get_device_name(0),'elapsed_seconds':time.time()-started,
     }
     (out / 'comparison.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2))

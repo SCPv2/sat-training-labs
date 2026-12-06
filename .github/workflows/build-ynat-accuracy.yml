@@ -1,0 +1,26 @@
+name: Build YNAT accuracy experiment
+on:
+  push:
+    branches: [codex/ynat-accuracy]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and check
+        run: |
+          image="ghcr.io/scpv2/sat-training-labs:ynat-accuracy-${GITHUB_SHA:0:12}"
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" -f - labs/02-ynat <<'DOCKERFILE'
+          FROM ghcr.io/scpv2/sat-training-labs@sha256:10cc3dce90061022d61fdd9b23ebe1bca8cf47ea70b2553578b200e86c280a2e
+          COPY train.py /lesson/train.py
+          DOCKERFILE
+          docker run --rm --entrypoint python "$image" /lesson/train.py --help
+      - name: Publish candidate
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "ghcr.io/scpv2/sat-training-labs:ynat-accuracy-${GITHUB_SHA:0:12}"

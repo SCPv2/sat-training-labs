@@ -37,6 +37,16 @@ python /lesson/train.py --task text --bundle /bundle --model /model --output /ou
 python /lesson/train.py --task text --bundle /bundle --model /model --output /output --epochs 3 --eval-count 140 --checkpoint-steps 100
 ~~~
 
+#### 학습 결과 기준 설정
+
+아래 설정은 Gemma 4 E2B-it와 LoRA rank 8에서 학습 제목 2,100건을 2에폭 학습한 결과입니다. 동일한 테스트 140건의 정확도는 59.3% (83/140)에서 87.1% (122/140)로 올랐습니다. 학습 후 Macro F1은 87.8%였습니다.
+
+이미지 `ghcr.io/scpv2/sat-training-labs@sha256:af0e6bd787a4f176330ec3a4802011138e9fa0c88a597caa9a12c8a4a758cc5a`
+
+~~~bash
+python /lesson/train.py --task text --bundle /bundle --model /model --output /output --epochs 2 --eval-count 140 --checkpoint-steps 100 --learning-rate 0.00005 --lora-dropout 0.10 --weight-decay 0.05 --neftune-noise-alpha 5 --lora-rank 8
+~~~
+
 ### 03. fashion
 
 이미지 ghcr.io/scpv2/sat-training-labs:fashion-cuda

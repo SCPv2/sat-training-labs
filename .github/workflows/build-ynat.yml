@@ -1,0 +1,43 @@
+name: Build YNAT job image
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['labs/02-ynat/**', '.github/workflows/build-ynat.yml']
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: publish-ynat-cuda
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/scpv2/sat-training-labs:ynat-cuda
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with the validated YNAT runtime
+        run: |
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" -f - labs/02-ynat <<'DOCKERFILE'
+          FROM ghcr.io/scpv2/sat-training-labs@sha256:10cc3dce90061022d61fdd9b23ebe1bca8cf47ea70b2553578b200e86c280a2e
+          COPY checkpointing.py storage.py settings.py train.py /lesson/
+          DOCKERFILE
+      - name: Verify SAT full and smoke commands
+        run: |
+          set -euo pipefail
+          inspect() {
+            docker run --rm --entrypoint python "$IMAGE" /lesson/train.py --task text --bundle /bundle --model /model --output /output --show-config "$@"
+          }
+          inspect --steps 150 --train-count 700 --eval-count 140 --checkpoint-steps 20 |
+            jq -e '.preset == "sat-ynat-full" and .epochs == 2 and .max_steps == null and .train_count == null and .eval_count == 140 and .checkpoint_steps == 100 and .learning_rate == 0.00005 and .lora_rank == 8 and .lora_dropout == 0.10 and .weight_decay == 0.05 and .neftune_noise_alpha == 5'
+          inspect --steps 5 --train-count 100 --eval-count 10 --checkpoint-steps 5 |
+            jq -e '.preset == null and .epochs == null and .max_steps == 5 and .train_count == 100 and .eval_count == 10 and .checkpoint_steps == 5 and .neftune_noise_alpha == null'
+          inspect --steps 150 --train-count 700 --eval-count 140 --checkpoint-steps 21 |
+            jq -e '.preset == null and .max_steps == 150 and .train_count == 700 and .checkpoint_steps == 21'
+      - name: Publish YNAT image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"

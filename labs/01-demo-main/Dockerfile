@@ -4,4 +4,7 @@ COPY requirements-train.lock ./
 RUN pip install --break-system-packages --no-cache-dir -r requirements-train.lock
 RUN pip freeze > /opt/requirements-resolved.txt
 COPY run.sh storage.py settings.py preflight.py train.py ./
+RUN mkdir -p /lesson && cp *.py /lesson/
+RUN printf 'from train import make_model, train_classifier, MODEL_CONFIGS\n' > /lesson/fashion_classifier.py \
+    && printf 'from checkpointing import main\nif __name__ == "__main__":\n    main()\n' > /lesson/checkpoint_resume_case.py
 ENV PYTHONUNBUFFERED=1

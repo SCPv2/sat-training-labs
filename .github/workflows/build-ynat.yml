@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['labs/01-demo-main/settings.py', 'labs/01-demo-main/storage.py', 'labs/01-demo-main/run.sh', 'labs/02-ynat/**', '.github/workflows/build-ynat.yml']
+    paths: ['labs/01-demo-main/**', 'labs/02-ynat/**', '.github/workflows/build-ynat.yml']
 permissions:
   contents: read
   packages: write
@@ -17,19 +17,16 @@ jobs:
       IMAGE: ghcr.io/scpv2/sat-training-labs:ynat-cuda
     steps:
       - uses: actions/checkout@v4
+      - name: Verify lab layout
+        run: python scripts/check-lab-layout.py
       - name: Verify shared entrypoint and modules
         run: |
-          for file in settings.py storage.py run.sh; do
+          for file in settings.py storage.py run.sh preflight.py; do
             cmp "labs/01-demo-main/$file" "labs/02-ynat/$file"
           done
       - name: Build with the validated YNAT runtime
         run: |
-          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" -f - labs/02-ynat <<'DOCKERFILE'
-          FROM ghcr.io/scpv2/sat-training-labs@sha256:10cc3dce90061022d61fdd9b23ebe1bca8cf47ea70b2553578b200e86c280a2e
-          WORKDIR /work
-          COPY run.sh checkpointing.py storage.py settings.py train.py ./
-          RUN mkdir -p /lesson && cp checkpointing.py storage.py settings.py train.py /lesson/
-          DOCKERFILE
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" labs/02-ynat
       - name: Verify SAT full and smoke commands
         run: |
           set -euo pipefail
@@ -51,6 +48,9 @@ jobs:
             jq -e '.preset == "sat-ynat-full" and .input_source == {"model":"object-storage","bundle":"object-storage"}'
           docker run --rm --entrypoint sh "$IMAGE" /work/run.sh --task text --show-config |
             jq -e '.input_source.bundle == "object-storage"'
+          docker run --rm --entrypoint python "$IMAGE" /work/train.py --task text --show-config |
+            jq -e '.input_source.bundle == "object-storage"'
+          docker run --rm --entrypoint python "$IMAGE" /work/preflight.py --help
           docker run --rm --entrypoint python "$IMAGE" /lesson/train.py --task text --show-config |
             jq -e '.input_source.bundle == "object-storage"'
       - name: Publish YNAT image

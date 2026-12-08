@@ -48,9 +48,9 @@ def configure_storage(endpoint, region=None):
 
 def s3_client(*, region=None):
     # 엔드포인트는 저장소 서비스의 주소다. 버킷과 객체 경로는 입력 URI에서 읽는다.
-    # 새로운 환경은 SAT_S3_REGION으로 서명 리전을 지정한다. 기존 실습 기본값은 us-east-1이다.
-    endpoint = os.environ.get('S3_ENDPOINT_URL') or None
-    options = {'endpoint_url': endpoint, 'region_name': region or os.environ.get('SAT_S3_REGION') or 'us-east-1',
+    # 서명 리전은 Job 연결 설정에서 가져온다.
+    endpoint = os.environ.get('S3_ENDPOINT_URL') or DEFAULTS['S3_ENDPOINT_URL']
+    options = {'endpoint_url': endpoint, 'region_name': region or os.environ.get('SAT_S3_REGION') or os.environ.get('AWS_DEFAULT_REGION') or DEFAULTS['AWS_DEFAULT_REGION'],
                'config': Config(signature_version='s3v4',
                                 connect_timeout=20, read_timeout=120,
                                 retries={'max_attempts': 3})}
@@ -72,3 +72,7 @@ def s3_client(*, region=None):
             os.environ[name] = ','.join(entries)
     # 인증은 Job에 연결된 권한 또는 SDK가 읽는 환경에서 가져온다. 소스에 키를 넣지 않는다.
     return boto3.client('s3', **options)
+
+
+def storage_uri(cli_value, environment_name):
+    return cli_value or os.environ.get(environment_name) or None

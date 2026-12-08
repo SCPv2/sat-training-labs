@@ -3,6 +3,9 @@
 import argparse
 import hashlib
 import json
+import os
+import tempfile
+from contextlib import ExitStack
 import random
 import time
 from pathlib import Path
@@ -14,8 +17,8 @@ from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from sklearn.metrics import accuracy_score, f1_score
 from torch.utils.data import Dataset
 from checkpointing import S3CheckpointCallback, prepare_resume, training_fingerprint
-from settings import storage_uri
-from storage import upload_results
+from settings import configure_storage, s3_client, storage_uri
+from storage import download_input_tree, upload_results
 from transformers import (AutoModelForMultimodalLM, AutoProcessor, AutoTokenizer, BitsAndBytesConfig,
     Gemma4AudioFeatureExtractor, Gemma4ImageProcessor, Gemma4VideoProcessor, Gemma4Processor,
     Trainer, TrainingArguments)
@@ -144,7 +147,7 @@ def load_processor(model_dir):
         audio_ms_per_token=config['audio_ms_per_token'])
 
 
-def main():
+def run(stack):
     parser = argparse.ArgumentParser()
     parser.add_argument('--task', choices=['text', 'image'], required=True)
     parser.add_argument('--bundle', type=Path, default=Path('/bundle'))
@@ -156,7 +159,14 @@ def main():
     parser.add_argument('--checkpoint-steps', type=int, default=20)
     parser.add_argument('--checkpoint-uri', default=None)
     parser.add_argument('--output-uri', default=None)
+    parser.add_argument('--model-uri')
+    parser.add_argument('--bundle-uri')
+    parser.add_argument('--s3-endpoint-url')
+    parser.add_argument('--s3-region')
+    parser.add_argument('--scratch-dir', type=Path)
     args = parser.parse_args()
+    configure_storage(args.s3_endpoint_url, args.s3_region)
+    prepare_inputs(args, stack)
     assert args.steps > 0 and args.eval_count > 0 and args.checkpoint_steps > 0
     assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     random.seed(42)
@@ -230,6 +240,50 @@ def main():
         uploaded = upload_results(output_uri, out)
         print(json.dumps({'result_files_uploaded': len(uploaded), 'output_uri': output_uri}), flush=True)
     print(json.dumps(summary, ensure_ascii=False), flush=True)
+
+
+def prepare_inputs(args, stack):
+    model_uri = storage_uri(args.model_uri, 'SAT_MODEL_URI')
+    bundle_uri = storage_uri(args.bundle_uri, 'SAT_BUNDLE_URI')
+    if not model_uri and not bundle_uri:
+        return
+    work = args.scratch_dir or Path(os.environ.get('TMPDIR') or args.output)
+    work.mkdir(parents=True, exist_ok=True)
+    scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='resume-inputs-', dir=work)))
+    client = s3_client()
+    if model_uri:
+        args.model = download_input_tree(model_uri, scratch / 'model', client)
+    if bundle_uri:
+        args.bundle = scratch / 'bundle'
+        download_input_tree(bundle_uri.rstrip('/') + '/' + args.task, args.bundle / args.task, client)
+
+
+def main():
+    with ExitStack() as stack:
+        run(stack)
+
+
+def preflight(assets):
+    # 실제 입력 파일과 오프라인 프로세서로 질문/정답 변환을 검사한다.
+    # 전체 모델의 GPU 학습 검증은 Training Job에서 수행한다.
+    train_rows, labels, _ = split(assets / 'bundle', 'text', 'train')
+    test_rows, test_labels, _ = split(assets / 'bundle', 'text', 'test')
+    if not train_rows or not test_rows or labels != test_labels:
+        raise ValueError('Training and test inputs must be nonempty with identical labels')
+    for row in train_rows + test_rows:
+        if not isinstance(row.get('title'), str) or not row['title'].strip():
+            raise ValueError('Every YNAT row must contain a nonempty title')
+        if not isinstance(row.get('label'), int) or not 0 <= row['label'] < len(labels):
+            raise ValueError('YNAT label is outside the configured classes')
+    processor = load_processor(assets / 'model')
+    if processor.tokenizer.pad_token_id is None:
+        processor.tokenizer.pad_token = processor.tokenizer.eos_token
+    batch = collate(processor, 'text', labels)([train_rows[0]])
+    if not torch.any(batch['labels'] != -100):
+        raise ValueError('No answer tokens are available for training')
+    print(json.dumps({'check': 'ynat-inputs-and-tokenization',
+                      'train_count': len(train_rows), 'test_count': len(test_rows),
+                      'labels': labels}, ensure_ascii=False), flush=True)
 
 
 if __name__ == '__main__':

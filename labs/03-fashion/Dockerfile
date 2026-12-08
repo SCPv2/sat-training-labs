@@ -1,3 +1,10 @@
-FROM ghcr.io/scpv2/sat-training-labs@sha256:a2ad84d633678354c60fe05a687f245a99a4b1001d097882688904b9cfad34f5
-WORKDIR /lesson
-COPY checkpointing.py storage.py settings.py train.py fashion_classifier.py /lesson/
+FROM pytorch/pytorch:2.10.0-cuda12.6-cudnn9-runtime@sha256:4ec910830ec6c3b837d5621b6f995a31638d3b0824bf0ed4fcaeba7dd4f89b48
+WORKDIR /work
+COPY requirements-train.lock ./
+RUN pip install --break-system-packages --no-cache-dir -r requirements-train.lock
+RUN pip freeze > /opt/requirements-resolved.txt
+COPY run.sh storage.py settings.py preflight.py train.py checkpointing.py ./
+RUN mkdir -p /lesson && cp *.py /lesson/
+RUN printf 'from train import make_model, train_classifier, MODEL_CONFIGS\n' > /lesson/fashion_classifier.py \
+    && printf 'from checkpointing import main\nif __name__ == "__main__":\n    main()\n' > /lesson/checkpoint_resume_case.py
+ENV PYTHONUNBUFFERED=1

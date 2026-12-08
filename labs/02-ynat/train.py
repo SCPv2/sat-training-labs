@@ -484,5 +484,28 @@ def main():
         run(stack)
 
 
+def preflight(assets):
+    # 실제 입력 파일과 오프라인 프로세서로 질문/정답 변환을 검사한다.
+    # 전체 모델의 GPU 학습 검증은 Training Job에서 수행한다.
+    train_rows, labels, _ = split(assets / 'bundle', 'text', 'train')
+    test_rows, test_labels, _ = split(assets / 'bundle', 'text', 'test')
+    if not train_rows or not test_rows or labels != test_labels:
+        raise ValueError('Training and test inputs must be nonempty with identical labels')
+    for row in train_rows + test_rows:
+        if not isinstance(row.get('title'), str) or not row['title'].strip():
+            raise ValueError('Every YNAT row must contain a nonempty title')
+        if not isinstance(row.get('label'), int) or not 0 <= row['label'] < len(labels):
+            raise ValueError('YNAT label is outside the configured classes')
+    processor = load_processor(assets / 'model')
+    if processor.tokenizer.pad_token_id is None:
+        processor.tokenizer.pad_token = processor.tokenizer.eos_token
+    batch = collate(processor, 'text', labels)([train_rows[0]])
+    if not torch.any(batch['labels'] != -100):
+        raise ValueError('No answer tokens are available for training')
+    print(json.dumps({'check': 'ynat-inputs-and-tokenization',
+                      'train_count': len(train_rows), 'test_count': len(test_rows),
+                      'labels': labels}, ensure_ascii=False), flush=True)
+
+
 if __name__ == '__main__':
     main()

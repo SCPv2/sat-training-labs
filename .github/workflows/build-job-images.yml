@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['labs/01-demo-main/**', 'labs/04-ynat-resume/**']
+    paths: ['labs/01-demo-main/**', 'labs/04-ynat-resume/**', '.github/workflows/build-job-images.yml']
 permissions:
   contents: read
   packages: write
@@ -21,6 +21,8 @@ jobs:
             directory: 04-ynat-resume
     steps:
       - uses: actions/checkout@v4
+      - name: Verify lab layout
+        run: python scripts/check-lab-layout.py
       - name: Build
         env:
           JOB: ${{ matrix.job }}

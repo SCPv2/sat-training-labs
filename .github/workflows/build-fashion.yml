@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['labs/03-fashion/**', '.github/workflows/build-fashion.yml']
+    paths: ['labs/01-demo-main/**', 'labs/03-fashion/**', '.github/workflows/build-fashion.yml']
 permissions:
   contents: read
   packages: write
@@ -17,6 +17,8 @@ jobs:
       IMAGE: ghcr.io/scpv2/sat-training-labs:fashion-cuda
     steps:
       - uses: actions/checkout@v4
+      - name: Verify lab layout
+        run: python scripts/check-lab-layout.py
       - name: Build Fashion job image
         run: |
           docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" labs/03-fashion
@@ -24,13 +26,13 @@ jobs:
         run: |
           set -euo pipefail
           inspect() {
-            docker run --rm --entrypoint python "$IMAGE" /lesson/train.py --task image --show-config "$@"
+            docker run --rm --entrypoint python "$IMAGE" /work/train.py --task image --show-config "$@"
           }
           inspect --steps 5 --train-count 100 --eval-count 10 --checkpoint-steps 5 |
             jq -e '.recipe == "gemma" and .steps == 5 and .train_count == 100 and .eval_count == 10 and .checkpoint_steps == 5'
           inspect --recipe cnn --bundle-uri s3://training-input/bundle |
             jq -e --argjson epochs "$FASHION_EPOCHS" '.recipe == "cnn" and .epochs == $epochs and .train_count == null and .eval_count == null'
-          docker run --rm --entrypoint python "$IMAGE" -c 'import torch; from fashion_classifier import make_model; assert make_model(10)(torch.zeros(2, 1, 28, 28)).shape == (2, 10)'
+          docker run --rm --entrypoint python "$IMAGE" -c 'import torch; from train import make_model; assert make_model(10)(torch.zeros(2, 1, 28, 28)).shape == (2, 10)'
         env:
           FASHION_EPOCHS: '36'
       - name: Publish Fashion image

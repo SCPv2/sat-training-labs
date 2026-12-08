@@ -1,9 +1,41 @@
-"""Runtime configuration for S3-compatible Object Storage."""
+"""Samsung Cloud Platform Object Storage configuration for the training labs."""
+
 import os
 from urllib.parse import urlparse
 
 import boto3
 from botocore.config import Config
+
+
+EMBEDDED_CREDENTIALS = {}
+
+DEFAULTS = {
+    "S3_ENDPOINT_URL": "https://object-store.private.kr-west1.dev3.samsungsdscloud.com",
+    "AWS_DEFAULT_REGION": "kr-west1",
+    "INPUT_URI": "s3://sat-gemma4-demo-20261103-9288a66d/gemma4-support/inputs/v1",
+    "OUTPUT_URI": "s3://sat-gemma4-demo-20261103-9288a66d/gemma4-support/runs",
+    "WORK_DIR": "/work",
+    "HF_HUB_OFFLINE": "1",
+    "TOKENIZERS_PARALLELISM": "false",
+}
+DEFAULTS.update(EMBEDDED_CREDENTIALS)
+
+
+def configure_environment():
+    for name, value in DEFAULTS.items():
+        os.environ.setdefault(name, value)
+
+    # 삼성 Object Storage 연결에 필요한 프록시 예외를 기존 값에 추가한다.
+    exclusions = []
+    for name in ("NO_PROXY", "no_proxy"):
+        exclusions.extend(item.strip() for item in os.environ.get(name, "").split(",") if item.strip())
+    exclusions.extend(["localhost", "127.0.0.1"])
+    host = urlparse(os.environ["S3_ENDPOINT_URL"]).hostname
+    if host:
+        exclusions.append(host)
+    value = ",".join(dict.fromkeys(exclusions))
+    os.environ["NO_PROXY"] = value
+    os.environ["no_proxy"] = value
 
 
 def configure_storage(endpoint, region=None):
@@ -14,16 +46,16 @@ def configure_storage(endpoint, region=None):
         os.environ['SAT_S3_REGION'] = region
 
 
-def s3_client():
-    # S3_ENDPOINT_URL은 저장소 서비스의 주소다. 버킷과 파일 경로는 s3:// URI에서 따로 읽는다.
-    # 새로운 환경은 SAT_S3_REGION으로 서명 리전을 지정한다. 기존 실습 기본값은 us-east-1이다.
-    endpoint = os.environ.get('S3_ENDPOINT_URL') or None
-    options = {'endpoint_url': endpoint, 'region_name': os.environ.get('SAT_S3_REGION') or 'us-east-1',
+def s3_client(*, region=None):
+    # 엔드포인트는 저장소 서비스의 주소다. 버킷과 객체 경로는 입력 URI에서 읽는다.
+    # 서명 리전은 Job 연결 설정에서 가져온다.
+    endpoint = os.environ.get('S3_ENDPOINT_URL') or DEFAULTS['S3_ENDPOINT_URL']
+    options = {'endpoint_url': endpoint, 'region_name': region or os.environ.get('SAT_S3_REGION') or os.environ.get('AWS_DEFAULT_REGION') or DEFAULTS['AWS_DEFAULT_REGION'],
                'config': Config(signature_version='s3v4',
                                 connect_timeout=20, read_timeout=120,
                                 retries={'max_attempts': 3})}
     if endpoint:
-        # 교육용 S3 호환 저장소는 호스트 이름 대신 주소 경로에 버킷 이름을 넣는다.
+        # 교육용 삼성 Object Storage는 호스트 이름 대신 주소 경로에 버킷 이름을 넣는다.
         host = urlparse(endpoint).hostname
         if not host or urlparse(endpoint).scheme not in ('http', 'https'):
             raise ValueError('S3_ENDPOINT_URL must be an HTTP(S) endpoint')
@@ -43,5 +75,4 @@ def s3_client():
 
 
 def storage_uri(cli_value, environment_name):
-    # Job Command에 입력한 값이 우선이다. 생략한 값만 지정된 환경변수에서 읽는다.
     return cli_value or os.environ.get(environment_name) or None

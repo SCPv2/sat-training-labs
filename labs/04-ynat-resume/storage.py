@@ -1,6 +1,7 @@
-"""Publish complete Trainer checkpoints and final outputs to S3-compatible storage."""
+"""Samsung Cloud Platform Object Storage helpers for input, checkpoints and results."""
 import hashlib
 import json
+import os
 import re
 import shutil
 import uuid
@@ -8,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from botocore.exceptions import ClientError
-from settings import s3_client
+from settings import configure_environment, s3_client
 
 REQUIRED_CHECKPOINT_FILES = ('trainer_state.json', 'optimizer.pt', 'scheduler.pt', 'rng_state.pth')
 MODEL_FILES = ('adapter_model.safetensors', 'adapter_model.bin', 'model.safetensors', 'pytorch_model.bin')
@@ -16,9 +17,11 @@ CHECKPOINT_NAME = re.compile(r'checkpoint-[1-9][0-9]*\Z')
 
 
 def location(uri):
+    # Object Storage 버킷 주소에서 버킷과 객체 접두사만 뽑는다. 접속 주소(HTTPS)는 settings.py가 처리한다.
     parsed = urlparse(uri)
     prefix = parsed.path.strip('/')
-    if parsed.scheme != 's3' or not parsed.netloc or not prefix or parsed.query or parsed.fragment:
+    if (parsed.scheme != 's3' or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', parsed.netloc)
+            or not prefix or parsed.query or parsed.fragment):
         raise ValueError('Expected s3://bucket/nonempty-prefix')
     if any(part in ('', '.', '..') for part in prefix.split('/')):
         raise ValueError('Invalid S3 prefix')
@@ -50,6 +53,45 @@ def validate_relative(name):
     return path
 
 
+def download_input_tree(uri, destination, client):
+    """Stage a model or dataset prefix and publish it locally only when complete."""
+    bucket, prefix = location(uri)
+    destination = Path(destination)
+    if destination.exists():
+        raise FileExistsError('Input destination already exists: ' + str(destination))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name('.' + destination.name + '.partial-' + uuid.uuid4().hex)
+    temporary.mkdir()
+    source_prefix = prefix + '/'
+    downloaded = 0
+    try:
+        # 모델 가중치 조각과 데이터 파일의 디렉터리 구조를 유지한다.
+        # SDK 페이지네이터가 객체가 많은 접두사도 끝까지 조회한다.
+        pages = client.get_paginator('list_objects_v2').paginate(Bucket=bucket, Prefix=source_prefix)
+        for page in pages:
+            for item in page.get('Contents', ()):
+                key = item['Key']
+                if not key.startswith(source_prefix):
+                    raise ValueError('Unexpected object outside input prefix')
+                if key.endswith('/') and item['Size'] == 0:
+                    continue
+                relative = validate_relative(key[len(source_prefix):])
+                target = temporary / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                client.download_file(bucket, key, str(target))
+                if target.stat().st_size != item['Size']:
+                    raise ValueError('Downloaded input size mismatch: ' + relative.as_posix())
+                downloaded += 1
+        if not downloaded:
+            raise ValueError('No input files under ' + uri)
+        temporary.rename(destination)
+        return destination
+    finally:
+        # 다운로드 도중 실패한 파일은 다음 실행이 입력으로 읽지 못하게 정리한다.
+        if temporary.exists():
+            shutil.rmtree(temporary)
+
+
 def complete_checkpoint(path):
     return (path.is_dir() and CHECKPOINT_NAME.fullmatch(path.name) is not None
             and not (path / 'checkpoint-is-incomplete.txt').exists()
@@ -63,6 +105,7 @@ def latest_local_checkpoint(root):
 
 
 class S3CheckpointStore:
+    # 체크포인트에는 어댑터뿐 아니라 학습을 이어가는 데 필요한 최적화 상태도 들어간다.
     def __init__(self, uri, client=None):
         self.bucket, self.prefix = location(uri)
         self.client = client or s3_client()
@@ -151,6 +194,7 @@ class S3CheckpointStore:
 
 
 def upload_results(uri, root, client=None):
+    # 최종 결과와 체크포인트는 별도 주소에 저장한다. 완료 목록은 결과 파일 전송 후에 올린다.
     bucket, prefix = location(uri)
     connection = client or s3_client()
     root = Path(root)
@@ -201,3 +245,43 @@ def download_results(uri, destination, client=None):
     finally:
         if temporary.exists():
             shutil.rmtree(temporary)
+
+
+def configured_client():
+    configure_environment()
+    return s3_client(region=os.environ["AWS_DEFAULT_REGION"])
+
+
+def download(uri, root, *, folders=("model/", "dataset/"), connection=None):
+    bucket, prefix = location(uri)
+    root.mkdir(parents=True, exist_ok=True)
+    connection = connection or configured_client()
+    connection.download_file(bucket, prefix + "/manifest.json", str(root / "manifest.json"))
+    manifest = json.loads((root / "manifest.json").read_text())
+    for name, expected in manifest["files"].items():
+        if not name.startswith(folders):
+            continue
+        target = root / name
+        if not target.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Invalid input manifest path")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_file() and target.stat().st_size == expected["size"] and digest(target) == expected["sha256"]:
+            continue
+        print("Downloading", name, flush=True)
+        connection.download_file(bucket, prefix + "/" + name, str(target))
+        if target.stat().st_size != expected["size"] or digest(target) != expected["sha256"]:
+            raise ValueError("Input checksum mismatch: " + name)
+    return manifest
+
+
+def upload(uri, root):
+    bucket, prefix = location(uri)
+    connection = configured_client()
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        key = prefix + "/" + path.relative_to(root).as_posix()
+        print("Uploading", key, flush=True)
+        connection.upload_file(str(path), bucket, key)
+        if connection.head_object(Bucket=bucket, Key=key)["ContentLength"] != path.stat().st_size:
+            raise ValueError("Output size mismatch: " + key)

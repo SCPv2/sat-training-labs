@@ -1,4 +1,4 @@
-"""Load job inputs and publish checkpoints and results to S3-compatible storage."""
+"""Samsung Cloud Platform Object Storage helpers for input, checkpoints and results."""
 import hashlib
 import json
 import re

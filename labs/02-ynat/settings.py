@@ -1,49 +1,41 @@
-"""Samsung Cloud Platform Object Storage configuration and Job overrides."""
+"""Samsung Cloud Platform Object Storage configuration for the training labs."""
+
 import os
 from urllib.parse import urlparse
-from uuid import uuid4
 
 import boto3
 from botocore.config import Config
 
 
-# 삼성 교육 프로젝트의 기본 경로다. YNAT 번들은 지정한 접두사 아래에 준비한다.
-DEMO_BUCKET = 's3://sat-gemma4-demo-20261103-9288a66d'
+EMBEDDED_CREDENTIALS = {}
+
 DEFAULTS = {
-    'S3_ENDPOINT_URL': 'https://object-store.private.kr-west1.dev3.samsungsdscloud.com',
-    'SAT_S3_REGION': 'kr-west1',
-    'SAT_MODEL_URI': f'{DEMO_BUCKET}/gemma4-support/inputs/v1/model',
-    'SAT_BUNDLE_URI': f'{DEMO_BUCKET}/ynat/inputs/v1',
-    'SAT_OUTPUT_URI': f'{DEMO_BUCKET}/ynat/runs',
-    'SAT_CHECKPOINT_URI': f'{DEMO_BUCKET}/ynat/checkpoints',
+    "S3_ENDPOINT_URL": "https://object-store.private.kr-west1.dev3.samsungsdscloud.com",
+    "AWS_DEFAULT_REGION": "kr-west1",
+    "INPUT_URI": "s3://sat-gemma4-demo-20261103-9288a66d/gemma4-support/inputs/v1",
+    "OUTPUT_URI": "s3://sat-gemma4-demo-20261103-9288a66d/gemma4-support/runs",
+    "WORK_DIR": "/work",
+    "HF_HUB_OFFLINE": "1",
+    "TOKENIZERS_PARALLELISM": "false",
 }
-
-STORAGE_URIS = {
-    'model_uri': 'SAT_MODEL_URI',
-    'bundle_uri': 'SAT_BUNDLE_URI',
-    'output_uri': 'SAT_OUTPUT_URI',
-    'checkpoint_uri': 'SAT_CHECKPOINT_URI',
-}
+DEFAULTS.update(EMBEDDED_CREDENTIALS)
 
 
-def resolve_storage(args, use_defaults):
-    # 명령이나 Job 환경에서 선택한 별도 서비스에는 교육용 버킷을 자동으로 섞지 않는다.
-    endpoint = args.s3_endpoint_url or os.environ.get('S3_ENDPOINT_URL')
-    use_defaults = use_defaults and endpoint in (None, '', DEFAULTS['S3_ENDPOINT_URL'])
-    if use_defaults:
-        endpoint = endpoint or DEFAULTS['S3_ENDPOINT_URL']
-    args.s3_endpoint_url = endpoint
-    args.s3_region = args.s3_region or os.environ.get('SAT_S3_REGION') or (
-        DEFAULTS['SAT_S3_REGION'] if endpoint == DEFAULTS['S3_ENDPOINT_URL'] else None
-    )
-    run_id = uuid4().hex if use_defaults else None
-    for name, env_name in STORAGE_URIS.items():
-        value = getattr(args, name) or os.environ.get(env_name)
-        if not value and use_defaults:
-            value = DEFAULTS[env_name]
-            if name in ('output_uri', 'checkpoint_uri'):
-                value = f'{value}/{run_id}'
-        setattr(args, name, value)
+def configure_environment():
+    for name, value in DEFAULTS.items():
+        os.environ.setdefault(name, value)
+
+    # 삼성 Object Storage 연결에 필요한 프록시 예외를 기존 값에 추가한다.
+    exclusions = []
+    for name in ("NO_PROXY", "no_proxy"):
+        exclusions.extend(item.strip() for item in os.environ.get(name, "").split(",") if item.strip())
+    exclusions.extend(["localhost", "127.0.0.1"])
+    host = urlparse(os.environ["S3_ENDPOINT_URL"]).hostname
+    if host:
+        exclusions.append(host)
+    value = ",".join(dict.fromkeys(exclusions))
+    os.environ["NO_PROXY"] = value
+    os.environ["no_proxy"] = value
 
 
 def configure_storage(endpoint, region=None):
@@ -54,11 +46,11 @@ def configure_storage(endpoint, region=None):
         os.environ['SAT_S3_REGION'] = region
 
 
-def s3_client():
-    # S3_ENDPOINT_URL은 저장소 서비스의 주소다. 버킷과 파일 경로는 Object Storage URI에서 따로 읽는다.
+def s3_client(*, region=None):
+    # 엔드포인트는 저장소 서비스의 주소다. 버킷과 객체 경로는 입력 URI에서 읽는다.
     # 새로운 환경은 SAT_S3_REGION으로 서명 리전을 지정한다. 기존 실습 기본값은 us-east-1이다.
     endpoint = os.environ.get('S3_ENDPOINT_URL') or None
-    options = {'endpoint_url': endpoint, 'region_name': os.environ.get('SAT_S3_REGION') or 'us-east-1',
+    options = {'endpoint_url': endpoint, 'region_name': region or os.environ.get('SAT_S3_REGION') or 'us-east-1',
                'config': Config(signature_version='s3v4',
                                 connect_timeout=20, read_timeout=120,
                                 retries={'max_attempts': 3})}

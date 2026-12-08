@@ -11,6 +11,7 @@ import time
 import unicodedata
 from contextlib import ExitStack
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import torch
@@ -19,8 +20,8 @@ from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from sklearn.metrics import accuracy_score, f1_score
 from torch.utils.data import Dataset
 from checkpointing import S3CheckpointCallback, prepare_resume, training_fingerprint
-from settings import configure_storage, resolve_storage, s3_client
-from storage import download_input_tree, upload_results
+from settings import DEFAULTS, configure_storage, s3_client
+from storage import download, download_input_tree, upload_results
 from transformers import (AutoModelForMultimodalLM, AutoProcessor, AutoTokenizer, BitsAndBytesConfig,
     Gemma4AudioFeatureExtractor, Gemma4ImageProcessor, Gemma4VideoProcessor, Gemma4Processor,
     Trainer, TrainingArguments)
@@ -177,6 +178,7 @@ def parse_args():
     parser.add_argument('--bundle', type=Path, help='Use a bundle already mounted in the container')
     parser.add_argument('--model', type=Path, help='Use a model already mounted in the container')
     parser.add_argument('--output', type=Path, default=Path('/output'))
+    parser.add_argument('--input-uri', help='Use one Object Storage manifest for model and bundle files')
     parser.add_argument('--model-uri', help='S3 prefix containing the model files; falls back to SAT_MODEL_URI')
     parser.add_argument('--bundle-uri', help='S3 bundle root containing text/ or image/; falls back to SAT_BUNDLE_URI')
     parser.add_argument('--s3-endpoint-url', help='S3-compatible HTTPS endpoint; falls back to S3_ENDPOINT_URL')
@@ -203,6 +205,8 @@ def parse_args():
     args.bundle = args.bundle or Path('/bundle')
     args.model = args.model or Path('/model')
     resolve_storage(args, use_defaults)
+    if args.input_uri and (args.model_uri or args.bundle_uri):
+        parser.error('--input-uri cannot be combined with separate model or bundle URIs')
     # SAT 화면의 기존 전체 학습 명령(150스텝·700건·평가 140건)은 호환용이다.
     # 이 조합일 때만 실제 설정을 rank 8·2에폭·학습 제목 전체로 바꾼다.
     # 5스텝 확인용 명령과 다른 직접 실행 인수는 각각 지정된 값대로 처리한다.
@@ -224,7 +228,7 @@ def parse_args():
 def prepare_inputs(args, stack):
     model_uri = args.model_uri
     bundle_uri = args.bundle_uri
-    if not model_uri and not bundle_uri:
+    if not args.input_uri and not model_uri and not bundle_uri:
         return
     # 큰 모델은 컨테이너 기본 쓰기 레이어 대신 Job의 빠른 작업 디스크에 받을 수 있다.
     # --scratch-dir이 우선이고, TMPDIR도 없으면 출력 볼륨 아래를 사용한다.
@@ -233,14 +237,21 @@ def prepare_inputs(args, stack):
     scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='ynat-inputs-', dir=work)))
     # 같은 클라이언트로 두 입력을 가져온다. 모델과 데이터는 서로 다른 접두사일 수 있다.
     client = s3_client()
+    if args.input_uri:
+        manifest = download(args.input_uri, scratch,
+                            folders=('model/', f'bundle/{args.task}/'), connection=client)
+        args.model, args.bundle = scratch / 'model', scratch / 'bundle'
+        required = ('model/config.json', f'bundle/{args.task}/manifest.json')
+        if any(name not in manifest['files'] for name in required):
+            raise ValueError('Input manifest must include the model config and bundle manifest')
     if model_uri:
         args.model = download_input_tree(model_uri, scratch / 'model', client)
     if bundle_uri:
         args.bundle = scratch / 'bundle'
         # 번들 루트에 text/와 image/가 함께 있어도 현재 작업에 필요한 폴더만 받는다.
         download_input_tree(bundle_uri.rstrip('/') + '/' + args.task, args.bundle / args.task, client)
-    print(json.dumps({'event': 'input_preparation', 'model_source': 'object-storage' if model_uri else str(args.model),
-                      'bundle_source': 'object-storage' if bundle_uri else str(args.bundle)}, ensure_ascii=False), flush=True)
+    print(json.dumps({'event': 'input_preparation', 'model_source': 'object-storage' if args.input_uri or model_uri else str(args.model),
+                      'bundle_source': 'object-storage' if args.input_uri or bundle_uri else str(args.bundle)}, ensure_ascii=False), flush=True)
 
 
 def run(stack):
@@ -277,8 +288,8 @@ def run(stack):
     # 실제 적용값이다. 전체 학습의 train_count가 null이면 건수를 제한하지 않는다.
     print(json.dumps({'event': 'training_configuration', 'preset': 'sat-ynat-full' if sat_full else None,
         'task': args.task, 'epochs': args.epochs, 'max_steps': args.steps, 'train_count': args.train_count,
-        'input_source': {'model': 'object-storage' if args.model_uri else 'mounted',
-                         'bundle': 'object-storage' if args.bundle_uri else 'mounted'},
+        'input_source': {'model': 'object-storage' if args.input_uri or args.model_uri else 'mounted',
+                         'bundle': 'object-storage' if args.input_uri or args.bundle_uri else 'mounted'},
         'eval_count': args.eval_count, 'checkpoint_steps': args.checkpoint_steps,
         'learning_rate': learning_rate, 'lora_rank': rank, 'lora_dropout': lora_dropout,
         'weight_decay': weight_decay, 'neftune_noise_alpha': args.neftune_noise_alpha}), flush=True)
@@ -421,6 +432,50 @@ def run(stack):
         uploaded = upload_results(output_uri, out)
         print(json.dumps({'result_files_uploaded': len(uploaded), 'output_uri': output_uri}), flush=True)
     print(json.dumps(summary, ensure_ascii=False), flush=True)
+
+
+EDUCATION_BUCKET_URI = '/'.join(DEFAULTS['INPUT_URI'].split('/', 3)[:3])
+YNAT_STORAGE_DEFAULTS = {
+    'S3_ENDPOINT_URL': DEFAULTS['S3_ENDPOINT_URL'],
+    'SAT_S3_REGION': DEFAULTS['AWS_DEFAULT_REGION'],
+    'SAT_MODEL_URI': f'{EDUCATION_BUCKET_URI}/gemma4-support/inputs/v1/model',
+    'SAT_BUNDLE_URI': f'{EDUCATION_BUCKET_URI}/ynat/inputs/v1',
+    'SAT_OUTPUT_URI': f'{EDUCATION_BUCKET_URI}/ynat/runs',
+    'SAT_CHECKPOINT_URI': f'{EDUCATION_BUCKET_URI}/ynat/checkpoints',
+}
+
+STORAGE_URIS = {
+    'model_uri': 'SAT_MODEL_URI',
+    'bundle_uri': 'SAT_BUNDLE_URI',
+    'output_uri': 'SAT_OUTPUT_URI',
+    'checkpoint_uri': 'SAT_CHECKPOINT_URI',
+}
+
+
+def resolve_storage(args, use_defaults):
+    # 명령이나 Job 환경에서 선택한 별도 서비스에는 교육용 버킷을 자동으로 섞지 않는다.
+    explicit_manifest = bool(args.input_uri)
+    separate_inputs = args.model_uri or args.bundle_uri or os.environ.get('SAT_MODEL_URI') or os.environ.get('SAT_BUNDLE_URI')
+    if not args.input_uri and use_defaults and not separate_inputs:
+        args.input_uri = os.environ.get('INPUT_URI')
+    endpoint = args.s3_endpoint_url or os.environ.get('S3_ENDPOINT_URL')
+    use_defaults = use_defaults and endpoint in (None, '', YNAT_STORAGE_DEFAULTS['S3_ENDPOINT_URL'])
+    if use_defaults:
+        endpoint = endpoint or YNAT_STORAGE_DEFAULTS['S3_ENDPOINT_URL']
+    args.s3_endpoint_url = endpoint
+    args.s3_region = args.s3_region or os.environ.get('SAT_S3_REGION') or (
+        YNAT_STORAGE_DEFAULTS['SAT_S3_REGION'] if endpoint == YNAT_STORAGE_DEFAULTS['S3_ENDPOINT_URL'] else None
+    )
+    run_id = uuid4().hex if use_defaults else None
+    for name, env_name in STORAGE_URIS.items():
+        value = getattr(args, name)
+        if not explicit_manifest or name not in ('model_uri', 'bundle_uri'):
+            value = value or os.environ.get(env_name)
+        if not value and use_defaults and (not args.input_uri or name in ('output_uri', 'checkpoint_uri')):
+            value = YNAT_STORAGE_DEFAULTS[env_name]
+            if name in ('output_uri', 'checkpoint_uri'):
+                value = f'{value}/{run_id}'
+        setattr(args, name, value)
 
 
 def main():

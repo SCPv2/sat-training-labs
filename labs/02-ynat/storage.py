@@ -1,6 +1,7 @@
 """Samsung Cloud Platform Object Storage helpers for input, checkpoints and results."""
 import hashlib
 import json
+import os
 import re
 import shutil
 import uuid
@@ -8,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from botocore.exceptions import ClientError
-from settings import s3_client
+from settings import configure_environment, s3_client
 
 REQUIRED_CHECKPOINT_FILES = ('trainer_state.json', 'optimizer.pt', 'scheduler.pt', 'rng_state.pth')
 MODEL_FILES = ('adapter_model.safetensors', 'adapter_model.bin', 'model.safetensors', 'pytorch_model.bin')
@@ -244,3 +245,43 @@ def download_results(uri, destination, client=None):
     finally:
         if temporary.exists():
             shutil.rmtree(temporary)
+
+
+def configured_client():
+    configure_environment()
+    return s3_client(region=os.environ["AWS_DEFAULT_REGION"])
+
+
+def download(uri, root, *, folders=("model/", "dataset/"), connection=None):
+    bucket, prefix = location(uri)
+    root.mkdir(parents=True, exist_ok=True)
+    connection = connection or configured_client()
+    connection.download_file(bucket, prefix + "/manifest.json", str(root / "manifest.json"))
+    manifest = json.loads((root / "manifest.json").read_text())
+    for name, expected in manifest["files"].items():
+        if not name.startswith(folders):
+            continue
+        target = root / name
+        if not target.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Invalid input manifest path")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_file() and target.stat().st_size == expected["size"] and digest(target) == expected["sha256"]:
+            continue
+        print("Downloading", name, flush=True)
+        connection.download_file(bucket, prefix + "/" + name, str(target))
+        if target.stat().st_size != expected["size"] or digest(target) != expected["sha256"]:
+            raise ValueError("Input checksum mismatch: " + name)
+    return manifest
+
+
+def upload(uri, root):
+    bucket, prefix = location(uri)
+    connection = configured_client()
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        key = prefix + "/" + path.relative_to(root).as_posix()
+        print("Uploading", key, flush=True)
+        connection.upload_file(str(path), bucket, key)
+        if connection.head_object(Bucket=bucket, Key=key)["ContentLength"] != path.stat().st_size:
+            raise ValueError("Output size mismatch: " + key)

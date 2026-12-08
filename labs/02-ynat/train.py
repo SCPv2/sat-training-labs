@@ -19,7 +19,7 @@ from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from sklearn.metrics import accuracy_score, f1_score
 from torch.utils.data import Dataset
 from checkpointing import S3CheckpointCallback, prepare_resume, training_fingerprint
-from settings import configure_storage, s3_client, storage_uri
+from settings import configure_storage, resolve_storage, s3_client
 from storage import download_input_tree, upload_results
 from transformers import (AutoModelForMultimodalLM, AutoProcessor, AutoTokenizer, BitsAndBytesConfig,
     Gemma4AudioFeatureExtractor, Gemma4ImageProcessor, Gemma4VideoProcessor, Gemma4Processor,
@@ -174,8 +174,8 @@ def parse_args():
     parser.add_argument('--task', choices=['text', 'image'], required=True)
     # 마운트가 준비된 Job은 기존 로컬 경로를 그대로 사용한다.
     # 직접 입력 주소를 주는 Job은 아래 URI를 읽어 컨테이너 내부 작업 공간에 내려받는다.
-    parser.add_argument('--bundle', type=Path, default=Path('/bundle'))
-    parser.add_argument('--model', type=Path, default=Path('/model'))
+    parser.add_argument('--bundle', type=Path, help='Use a bundle already mounted in the container')
+    parser.add_argument('--model', type=Path, help='Use a model already mounted in the container')
     parser.add_argument('--output', type=Path, default=Path('/output'))
     parser.add_argument('--model-uri', help='S3 prefix containing the model files; falls back to SAT_MODEL_URI')
     parser.add_argument('--bundle-uri', help='S3 bundle root containing text/ or image/; falls back to SAT_BUNDLE_URI')
@@ -199,6 +199,10 @@ def parse_args():
     parser.add_argument('--neftune-noise-alpha', type=float)
     parser.add_argument('--show-config', action='store_true', help='Print the effective configuration and exit')
     args = parser.parse_args()
+    use_defaults = args.task == 'text' and args.bundle is None and args.model is None
+    args.bundle = args.bundle or Path('/bundle')
+    args.model = args.model or Path('/model')
+    resolve_storage(args, use_defaults)
     # SAT 화면의 기존 전체 학습 명령(150스텝·700건·평가 140건)은 호환용이다.
     # 이 조합일 때만 실제 설정을 rank 8·2에폭·학습 제목 전체로 바꾼다.
     # 5스텝 확인용 명령과 다른 직접 실행 인수는 각각 지정된 값대로 처리한다.
@@ -218,8 +222,8 @@ def parse_args():
 
 
 def prepare_inputs(args, stack):
-    model_uri = storage_uri(args.model_uri, 'SAT_MODEL_URI')
-    bundle_uri = storage_uri(args.bundle_uri, 'SAT_BUNDLE_URI')
+    model_uri = args.model_uri
+    bundle_uri = args.bundle_uri
     if not model_uri and not bundle_uri:
         return
     # 큰 모델은 컨테이너 기본 쓰기 레이어 대신 Job의 빠른 작업 디스크에 받을 수 있다.
@@ -235,8 +239,8 @@ def prepare_inputs(args, stack):
         args.bundle = scratch / 'bundle'
         # 번들 루트에 text/와 image/가 함께 있어도 현재 작업에 필요한 폴더만 받는다.
         download_input_tree(bundle_uri.rstrip('/') + '/' + args.task, args.bundle / args.task, client)
-    print(json.dumps({'event': 'input_preparation', 'model_source': model_uri or str(args.model),
-                      'bundle_source': bundle_uri or str(args.bundle)}, ensure_ascii=False), flush=True)
+    print(json.dumps({'event': 'input_preparation', 'model_source': 'object-storage' if model_uri else str(args.model),
+                      'bundle_source': 'object-storage' if bundle_uri else str(args.bundle)}, ensure_ascii=False), flush=True)
 
 
 def run(stack):
@@ -273,6 +277,8 @@ def run(stack):
     # 실제 적용값이다. 전체 학습의 train_count가 null이면 건수를 제한하지 않는다.
     print(json.dumps({'event': 'training_configuration', 'preset': 'sat-ynat-full' if sat_full else None,
         'task': args.task, 'epochs': args.epochs, 'max_steps': args.steps, 'train_count': args.train_count,
+        'input_source': {'model': 'object-storage' if args.model_uri else 'mounted',
+                         'bundle': 'object-storage' if args.bundle_uri else 'mounted'},
         'eval_count': args.eval_count, 'checkpoint_steps': args.checkpoint_steps,
         'learning_rate': learning_rate, 'lora_rank': rank, 'lora_dropout': lora_dropout,
         'weight_decay': weight_decay, 'neftune_noise_alpha': args.neftune_noise_alpha}), flush=True)
@@ -322,10 +328,10 @@ def run(stack):
     if not train or not test:
         raise ValueError('The training and test splits must both contain examples')
     # Job Command의 출력 주소가 우선이다. Job 환경에 정의한 변수도 사용할 수 있다.
-    # 예: SAT_CHECKPOINT_URI=s3://<버킷>/checkpoints/<실행 이름>
-    # 예: SAT_OUTPUT_URI=s3://<버킷>/results/<실행 이름>
-    checkpoint_uri = storage_uri(args.checkpoint_uri, 'SAT_CHECKPOINT_URI')
-    output_uri = storage_uri(args.output_uri, 'SAT_OUTPUT_URI')
+    # 예: SAT_CHECKPOINT_URI=<버킷>/checkpoints/<실행 이름>
+    # 예: SAT_OUTPUT_URI=<버킷>/results/<실행 이름>
+    checkpoint_uri = args.checkpoint_uri
+    output_uri = args.output_uri
     if checkpoint_uri and output_uri and checkpoint_uri.rstrip('/') == output_uri.rstrip('/'):
         raise ValueError('Checkpoint and result S3 prefixes must differ')
     recipe = ('qlora-r16-language-linear-bf16-lr1e-4-warmup3pct-accum4-v1' if quality_run

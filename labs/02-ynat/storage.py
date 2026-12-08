@@ -16,7 +16,7 @@ CHECKPOINT_NAME = re.compile(r'checkpoint-[1-9][0-9]*\Z')
 
 
 def location(uri):
-    # s3://버킷/경로에서 버킷과 객체 접두사만 뽑는다. 접속 주소(HTTPS)는 settings.py가 처리한다.
+    # Object Storage 버킷 주소에서 버킷과 객체 접두사만 뽑는다. 접속 주소(HTTPS)는 settings.py가 처리한다.
     parsed = urlparse(uri)
     prefix = parsed.path.strip('/')
     if (parsed.scheme != 's3' or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', parsed.netloc)

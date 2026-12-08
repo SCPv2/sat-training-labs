@@ -35,6 +35,13 @@ jobs:
             jq -e '.preset == null and .epochs == null and .max_steps == 5 and .train_count == 100 and .eval_count == 10 and .checkpoint_steps == 5 and .neftune_noise_alpha == null'
           inspect --steps 150 --train-count 700 --eval-count 140 --checkpoint-steps 21 |
             jq -e '.preset == null and .max_steps == 150 and .train_count == 700 and .checkpoint_steps == 21'
+          docker run --rm --entrypoint python "$IMAGE" /lesson/train.py --task text --show-config |
+            jq -e '.input_source == {"model":"object-storage","bundle":"object-storage"}'
+          docker run --rm --entrypoint python -e S3_ENDPOINT_URL=https://object-storage.example \
+            -e SAT_MODEL_URI=s3://job-input/model -e SAT_BUNDLE_URI=s3://job-input/bundle \
+            "$IMAGE" /lesson/train.py --task text --bundle /bundle --model /model --output /output \
+            --steps 150 --train-count 700 --eval-count 140 --checkpoint-steps 20 --show-config |
+            jq -e '.preset == "sat-ynat-full" and .input_source == {"model":"object-storage","bundle":"object-storage"}'
       - name: Publish YNAT image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

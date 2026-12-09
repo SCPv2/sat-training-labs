@@ -24,7 +24,7 @@ def location(uri):
             or not prefix or parsed.query or parsed.fragment):
         raise ValueError('Expected s3://bucket/nonempty-prefix')
     if any(part in ('', '.', '..') for part in prefix.split('/')):
-        raise ValueError('Invalid S3 prefix')
+        raise ValueError('Invalid Object Storage prefix')
     return parsed.netloc, prefix
 
 
@@ -172,7 +172,7 @@ class S3CheckpointStore:
         if target.exists():
             if complete_checkpoint(target) and file_manifest(target) == files:
                 return target
-            raise ValueError('Local checkpoint conflicts with S3: ' + str(target))
+            raise ValueError('Local checkpoint conflicts with Object Storage: ' + str(target))
         temporary = root / ('.' + name + '.partial-' + uuid.uuid4().hex)
         temporary.mkdir()
         try:

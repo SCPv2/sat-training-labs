@@ -103,7 +103,7 @@ def main():
     checkpoint_uri = storage_uri(None, 'SAT_CHECKPOINT_URI')
     output_uri = storage_uri(None, 'SAT_OUTPUT_URI')
     if not checkpoint_uri or not output_uri:
-        raise ValueError('S3 checkpoint and result URIs are required')
+        raise ValueError('Object Storage checkpoint and result URIs are required')
     store = S3CheckpointStore(checkpoint_uri)
     if latest_step_if_exists(store) is not None:
         raise ValueError('Checkpoint prefix must be empty before this controlled exercise')
@@ -117,7 +117,7 @@ def main():
     if (interruption.get('step') != args.checkpoint_steps or
             interruption.get('reason') != 'injected-after-s3-commit' or
             latest_step(store) != args.checkpoint_steps):
-        raise RuntimeError('S3 checkpoint was not committed before the interruption')
+        raise RuntimeError('Object Storage checkpoint was not committed before the interruption')
     print(json.dumps({'exercise': 'first_process_failed_after_checkpoint',
                       'step': args.checkpoint_steps, 'exit_code': first_code}), flush=True)
 
@@ -128,7 +128,7 @@ def main():
     result_dir = second / 'text'
     comparison = json.loads((result_dir / 'comparison.json').read_text())
     if comparison.get('resumed_from_step') != args.checkpoint_steps:
-        raise RuntimeError('Second process did not restore the expected S3 checkpoint')
+        raise RuntimeError('Second process did not restore the expected Object Storage checkpoint')
     if comparison.get('steps') != args.steps or latest_step(store) != args.steps:
         raise RuntimeError('Resumed training did not complete all requested steps')
     validation = {'version': 1, 'intentional_failure': True,

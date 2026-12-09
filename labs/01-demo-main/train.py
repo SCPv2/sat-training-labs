@@ -246,7 +246,7 @@ def preflight(assets):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Single-GPU Gemma 4 LoRA training from S3 inputs")
+    parser = argparse.ArgumentParser(description="Single-GPU Gemma 4 LoRA training with Object Storage inputs")
     parser.add_argument("--epochs", type=float, default=2)
     parser.add_argument("--max-steps", type=int, default=-1)
     parser.add_argument("--max-length", type=int, default=1536)

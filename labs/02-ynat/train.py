@@ -179,10 +179,10 @@ def parse_args():
     parser.add_argument('--model', type=Path, help='Use a model already mounted in the container')
     parser.add_argument('--output', type=Path, default=Path('/output'))
     parser.add_argument('--input-uri', help='Use one Object Storage manifest for model and bundle files')
-    parser.add_argument('--model-uri', help='S3 prefix containing the model files; falls back to SAT_MODEL_URI')
-    parser.add_argument('--bundle-uri', help='S3 bundle root containing text/ or image/; falls back to SAT_BUNDLE_URI')
-    parser.add_argument('--s3-endpoint-url', help='S3-compatible HTTPS endpoint; falls back to S3_ENDPOINT_URL')
-    parser.add_argument('--s3-region', help='S3 signing region; falls back to SAT_S3_REGION or us-east-1')
+    parser.add_argument('--model-uri', help='Object Storage prefix containing the model files; falls back to SAT_MODEL_URI')
+    parser.add_argument('--bundle-uri', help='Object Storage bundle root containing text/ or image/; falls back to SAT_BUNDLE_URI')
+    parser.add_argument('--s3-endpoint-url', help='Object Storage HTTPS endpoint; falls back to S3_ENDPOINT_URL')
+    parser.add_argument('--s3-region', help='Object Storage signing region; falls back to SAT_S3_REGION or the configured default')
     parser.add_argument('--prepare-inputs-only', action='store_true', help='Download and validate inputs without GPU training')
     parser.add_argument('--scratch-dir', type=Path, help='Writable disk for downloaded model and data')
     duration = parser.add_mutually_exclusive_group()
@@ -344,7 +344,7 @@ def run(stack):
     checkpoint_uri = args.checkpoint_uri
     output_uri = args.output_uri
     if checkpoint_uri and output_uri and checkpoint_uri.rstrip('/') == output_uri.rstrip('/'):
-        raise ValueError('Checkpoint and result S3 prefixes must differ')
+        raise ValueError('Checkpoint and result Object Storage prefixes must differ')
     recipe = ('qlora-r16-language-linear-bf16-lr1e-4-warmup3pct-accum4-v1' if quality_run
               else 'qlora-r8-bf16-lr2e-4-batch1-accum4-v1')
     quality_fingerprint = {'epochs': args.epochs, 'test_sha256': test_hash} if quality_run else {}

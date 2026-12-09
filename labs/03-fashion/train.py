@@ -262,7 +262,7 @@ def train_gemma(args):
     checkpoint_uri = storage_uri(args.checkpoint_uri, 'SAT_CHECKPOINT_URI')
     output_uri = storage_uri(args.output_uri, 'SAT_OUTPUT_URI')
     if checkpoint_uri and output_uri and checkpoint_uri.rstrip('/') == output_uri.rstrip('/'):
-        raise ValueError('Checkpoint and result S3 prefixes must differ')
+        raise ValueError('Checkpoint and result Object Storage prefixes must differ')
     fingerprint = training_fingerprint(model='google/gemma-4-E2B-it', task=args.task,
         train_sha256=train_hash, train_count=len(train), steps=args.steps,
         recipe='qlora-r8-bf16-lr2e-4-batch1-accum4-v1')

@@ -48,7 +48,9 @@ def split(root, task, name):
         with np.load(path, allow_pickle=False) as data:
             images, targets = data["images"], data["labels"]
         if images.ndim != 3 or targets.ndim != 1 or len(images) != len(targets):
-            raise ValueError(f"Expected paired grayscale images and labels: {path.name}")
+            raise ValueError(
+                f"Expected paired grayscale images and labels: {path.name}"
+            )
         rows = [
             {"id": name + "-" + str(i), "image": image, "label": int(target)}
             for i, (image, target) in enumerate(zip(images, targets))
@@ -121,7 +123,9 @@ def build_batch(processor, rows, labels):
             }
         ]
         prompts.append(
-            processor.apply_chat_template(turns, tokenize=False, add_generation_prompt=True)
+            processor.apply_chat_template(
+                turns, tokenize=False, add_generation_prompt=True
+            )
         )
         pictures.append([image])
     return processor(text=prompts, images=pictures, padding=True, return_tensors="pt")
@@ -135,7 +139,9 @@ def class_scores(model, processor, rows, labels, digit_ids):
     return output.logits[:, -1, digit_ids].float()
 
 
-def evaluate_classes(model, processor, rows, labels, digit_ids, destination, batch_size):
+def evaluate_classes(
+    model, processor, rows, labels, digit_ids, destination, batch_size
+):
     model.eval()
     predictions, details, gold = [], [], []
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
@@ -175,12 +181,18 @@ def evaluate_classes(model, processor, rows, labels, digit_ids, destination, bat
         "correct": sum(a == b for a, b in zip(gold, predictions)),
         "accuracy": accuracy_score(gold, predictions),
         "macro_f1": f1_score(
-            gold, predictions, labels=range(len(labels)), average="macro", zero_division=0
+            gold,
+            predictions,
+            labels=range(len(labels)),
+            average="macro",
+            zero_division=0,
         ),
         "valid_label_rate": 1.0,
     }
     destination.write_text(
-        json.dumps({"metrics": metrics, "predictions": details}, ensure_ascii=False, indent=2)
+        json.dumps(
+            {"metrics": metrics, "predictions": details}, ensure_ascii=False, indent=2
+        )
     )
     print(json.dumps({"evaluation": destination.stem, **metrics}), flush=True)
     return metrics
@@ -194,7 +206,10 @@ def sync_results(out, output_uri):
 def run(args, stack):
     # 1. 로컬 또는 Object Storage의 모델·입력을 준비하고 무결성을 확인한다.
     configure_storage(args.s3_endpoint_url, args.s3_region)
-    for attribute, env_name in [("model", "SAT_MODEL_URI"), ("bundle", "SAT_BUNDLE_URI")]:
+    for attribute, env_name in [
+        ("model", "SAT_MODEL_URI"),
+        ("bundle", "SAT_BUNDLE_URI"),
+    ]:
         uri = storage_uri(getattr(args, attribute + "_uri"), env_name)
         if uri:
             destination = (
@@ -283,7 +298,9 @@ def run(args, stack):
     sample = build_batch(processor, test[:1], labels)
     raw_image = test[0]["image"]
     rgb_image = np.asarray(picture(test[0]))
-    assert all(np.array_equal(rgb_image[:, :, channel], raw_image) for channel in range(3))
+    assert all(
+        np.array_equal(rgb_image[:, :, channel], raw_image) for channel in range(3)
+    )
     preprocessing = {
         "source_shape": list(raw_image.shape),
         "source_mode": "L",
@@ -335,7 +352,8 @@ def run(args, stack):
         if getattr(model.config, name, None) is not None
     }
     print(
-        json.dumps({"event": "attention_backends", **config["attention_backends"]}), flush=True
+        json.dumps({"event": "attention_backends", **config["attention_backends"]}),
+        flush=True,
     )
     print("SAT_PHASE baseline_eval", flush=True)
     before = evaluate_classes(
@@ -391,7 +409,9 @@ def run(args, stack):
         try:
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 probe_rows = train[: args.batch_size]
-                probe_scores = class_scores(model, processor, probe_rows, labels, digit_ids)
+                probe_scores = class_scores(
+                    model, processor, probe_rows, labels, digit_ids
+                )
                 probe_loss = F.cross_entropy(
                     probe_scores,
                     torch.tensor([row["label"] for row in probe_rows], device="cuda"),
@@ -439,7 +459,11 @@ def run(args, stack):
     )
     deadline = min(
         float(os.environ.get("SAT_TRAIN_DEADLINE_EPOCH", "inf")),
-        started + args.max_train_seconds,
+        (
+            started + args.max_train_seconds
+            if args.max_train_seconds is not None
+            else float("inf")
+        ),
     )
     history = []
     best = (-1.0, -1.0)
@@ -511,7 +535,9 @@ def run(args, stack):
                     processor.save_pretrained(checkpoint_root / "best")
                     if checkpoint_uri:
                         upload_results(checkpoint_uri, checkpoint_root)
-                    shutil.copy2(out / "validation-current.json", out / "validation-best.json")
+                    shutil.copy2(
+                        out / "validation-current.json", out / "validation-best.json"
+                    )
                     (out / "selection.json").write_text(
                         json.dumps(
                             {
@@ -522,7 +548,9 @@ def run(args, stack):
                             indent=2,
                         )
                     )
-                    (out / "training-log.json").write_text(json.dumps(history, indent=2))
+                    (out / "training-log.json").write_text(
+                        json.dumps(history, indent=2)
+                    )
                     sync_results(out, output_uri)
                 model.train()
             if step >= total_steps or time.time() >= deadline:
@@ -568,7 +596,9 @@ def run(args, stack):
         "stopped_for_deadline": time.time() >= deadline,
     }
     (out / "training-log.json").write_text(json.dumps(history, indent=2))
-    (out / "comparison.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
+    (out / "comparison.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2)
+    )
     sync_results(out, output_uri)
     print(json.dumps(summary, ensure_ascii=False), flush=True)
 
@@ -581,7 +611,9 @@ def preflight(assets):
     assert records[0][1] == records[1][1] == records[2][1]
     load_processor(root / "model")
     print(
-        json.dumps({"event": "preflight_passed", "counts": [len(item[0]) for item in records]})
+        json.dumps(
+            {"event": "preflight_passed", "counts": [len(item[0]) for item in records]}
+        )
     )
 
 
@@ -589,7 +621,11 @@ def main():
     # main()은 인수를 확인하고 임시 입력의 수명을 관리하며, run()이 학습 과정을 수행한다.
     parser = argparse.ArgumentParser()
     parser.add_argument("--task", choices=["image"], default="image")
-    for name, default in [("bundle", "/bundle"), ("model", "/model"), ("output", "/output")]:
+    for name, default in [
+        ("bundle", "/bundle"),
+        ("model", "/model"),
+        ("output", "/output"),
+    ]:
         parser.add_argument("--" + name, type=Path, default=Path(default))
     for name in [
         "bundle-uri",
@@ -602,7 +638,7 @@ def main():
         parser.add_argument("--" + name)
     parser.add_argument("--scratch-dir", type=Path)
     for name, default in [
-        ("epochs", 4),
+        ("epochs", 1),
         ("train-count", 12000),
         ("eval-count", 2000),
         ("val-count", 1500),
@@ -616,7 +652,7 @@ def main():
     ]:
         parser.add_argument("--" + name, type=int, default=default)
     parser.add_argument("--steps", type=int)
-    parser.add_argument("--max-train-seconds", type=int, default=12600)
+    parser.add_argument("--max-train-seconds", type=int, default=None)
     for name, default in [
         ("learning-rate", 0.0001),
         ("lora-dropout", 0.05),

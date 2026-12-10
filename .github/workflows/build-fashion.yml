@@ -22,19 +22,14 @@ jobs:
       - name: Build Fashion job image
         run: |
           docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" labs/03-fashion
-      - name: Verify training commands and classifier shape
+      - name: Verify Gemma image training source
         run: |
           set -euo pipefail
-          inspect() {
-            docker run --rm --entrypoint python "$IMAGE" /work/train.py --task image --show-config "$@"
-          }
-          inspect --steps 5 --train-count 100 --eval-count 10 --checkpoint-steps 5 |
-            jq -e '.recipe == "gemma" and .steps == 5 and .train_count == 100 and .eval_count == 10 and .checkpoint_steps == 5'
-          inspect --recipe cnn --bundle-uri s3://training-input/bundle |
-            jq -e --argjson epochs "$FASHION_EPOCHS" '.recipe == "cnn" and .epochs == $epochs and .train_count == null and .eval_count == null'
-          docker run --rm --entrypoint python "$IMAGE" -c 'import torch; from train import make_model; assert make_model(10)(torch.zeros(2, 1, 28, 28)).shape == (2, 10)'
-        env:
-          FASHION_EPOCHS: '36'
+          docker run --rm --entrypoint python "$IMAGE" -m compileall -q /work
+          docker run --rm --entrypoint python "$IMAGE" -c 'import train; assert callable(train.main) and callable(train.run) and callable(train.preflight); assert not hasattr(train, "train_classifier")'
+          docker run --rm --entrypoint python "$IMAGE" /work/train.py --help
+          docker run --rm --entrypoint python "$IMAGE" -c 'import subprocess; p = subprocess.run(["python", "/work/train.py", "--recipe", "cnn"], capture_output=True, text=True); assert p.returncode == 2 and "unrecognized arguments: --recipe cnn" in p.stderr'
+          docker run --rm --entrypoint sh "$IMAGE" /work/run.sh --help
       - name: Publish Fashion image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,110 @@
+[
+  {
+    "category": "ACCOUNT",
+    "intent": "create_account"
+  },
+  {
+    "category": "ACCOUNT",
+    "intent": "delete_account"
+  },
+  {
+    "category": "ACCOUNT",
+    "intent": "edit_account"
+  },
+  {
+    "category": "ACCOUNT",
+    "intent": "recover_password"
+  },
+  {
+    "category": "ACCOUNT",
+    "intent": "registration_problems"
+  },
+  {
+    "category": "ACCOUNT",
+    "intent": "switch_account"
+  },
+  {
+    "category": "CANCEL",
+    "intent": "check_cancellation_fee"
+  },
+  {
+    "category": "CONTACT",
+    "intent": "contact_customer_service"
+  },
+  {
+    "category": "CONTACT",
+    "intent": "contact_human_agent"
+  },
+  {
+    "category": "DELIVERY",
+    "intent": "delivery_options"
+  },
+  {
+    "category": "DELIVERY",
+    "intent": "delivery_period"
+  },
+  {
+    "category": "FEEDBACK",
+    "intent": "complaint"
+  },
+  {
+    "category": "FEEDBACK",
+    "intent": "review"
+  },
+  {
+    "category": "INVOICE",
+    "intent": "check_invoice"
+  },
+  {
+    "category": "INVOICE",
+    "intent": "get_invoice"
+  },
+  {
+    "category": "ORDER",
+    "intent": "cancel_order"
+  },
+  {
+    "category": "ORDER",
+    "intent": "change_order"
+  },
+  {
+    "category": "ORDER",
+    "intent": "place_order"
+  },
+  {
+    "category": "ORDER",
+    "intent": "track_order"
+  },
+  {
+    "category": "PAYMENT",
+    "intent": "check_payment_methods"
+  },
+  {
+    "category": "PAYMENT",
+    "intent": "payment_issue"
+  },
+  {
+    "category": "REFUND",
+    "intent": "check_refund_policy"
+  },
+  {
+    "category": "REFUND",
+    "intent": "get_refund"
+  },
+  {
+    "category": "REFUND",
+    "intent": "track_refund"
+  },
+  {
+    "category": "SHIPPING",
+    "intent": "change_shipping_address"
+  },
+  {
+    "category": "SHIPPING",
+    "intent": "set_up_shipping_address"
+  },
+  {
+    "category": "SUBSCRIPTION",
+    "intent": "newsletter_subscription"
+  }
+]

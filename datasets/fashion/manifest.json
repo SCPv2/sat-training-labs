@@ -1,0 +1,34 @@
+{
+  "task": "Fashion-MNIST image classification",
+  "source": "zalandoresearch/fashion-mnist",
+  "source_revision": "master",
+  "source_url": "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion",
+  "license": "MIT",
+  "seed": 42,
+  "labels_ko": [
+    "티셔츠/상의",
+    "바지",
+    "풀오버",
+    "원피스",
+    "코트",
+    "샌들",
+    "셔츠",
+    "운동화",
+    "가방",
+    "앵클부츠"
+  ],
+  "files": {
+    "train": {
+      "count": 12000,
+      "sha256": "341f8cebe4ee5c2dbfee2cae899f8b67cff711a45f8840a30319cb77a36f490e"
+    },
+    "val": {
+      "count": 1500,
+      "sha256": "a41a814d155fa5bc8f65beee515830288ad8302d086d7b6f39cc08b2fd0658fd"
+    },
+    "test": {
+      "count": 2000,
+      "sha256": "44960b6dacdb57c24d573d260042082e93049a59766f0fbeb5afa65775310355"
+    }
+  }
+}

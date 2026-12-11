@@ -1,0 +1,33 @@
+{
+  "task": "Korean news title classification",
+  "dataset": "klue/klue",
+  "dataset_revision": "349481ec73fff722f88e0453ca05c77a447d967c",
+  "dataset_license": "CC-BY-SA-4.0",
+  "model": "klue/bert-base",
+  "model_revision": "77c8b3d707df785034b4e50f2da5d37be5f0f546",
+  "model_license": "CC-BY-SA-4.0",
+  "seed": 42,
+  "labels": [
+    "IT과학",
+    "경제",
+    "사회",
+    "생활문화",
+    "세계",
+    "스포츠",
+    "정치"
+  ],
+  "files": {
+    "train": {
+      "count": 2100,
+      "sha256": "afc1f189bf757efb5efdb24c2364349e3d4fbd92948bba91c6d8b32abf673c10"
+    },
+    "val": {
+      "count": 420,
+      "sha256": "aa438a8d7ad5f39b2525d62903d056a1147841c3e80d4f8d1fd5ba335ccd202b"
+    },
+    "test": {
+      "count": 700,
+      "sha256": "7a8d374ddb0876ee8ad8e4f9297ee636244ae377bb0a25759b548bf7b80e4df5"
+    }
+  }
+}

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['labs/01-demo-main/**', 'labs/02-ynat/**', '.github/workflows/build-ynat.yml']
+    paths: ['container/**', 'datasets/**', 'labs/01-demo-main/**', 'labs/02-ynat/**', '.github/workflows/build-ynat.yml']
 permissions:
   contents: read
   packages: write
@@ -23,7 +23,7 @@ jobs:
           """Verify the four allowed per-lab differences before publishing images."""
           from pathlib import Path
           import re
-          
+
           root = Path('labs')
           base = root / '01-demo-main'
           allowed = {'train.py', 'checkpointing.py', 'requirements-train.lock', 'Dockerfile'}
@@ -34,7 +34,14 @@ jobs:
               for filename in base_files | lab_files:
                   if filename not in allowed:
                       assert (base / filename).read_bytes() == (lab / filename).read_bytes(), (name, filename)
-              assert (lab / 'Dockerfile').read_text().replace(' train.py checkpointing.py ./', ' train.py ./') == (base / 'Dockerfile').read_text(), name
+              def normalized_docker(path, directory, profile):
+                  text = path.read_text().replace('labs/' + directory + '/', 'labs/LAB/')
+                  text = text.replace(' train.py checkpointing.py ./', ' train.py ./')
+                  text = text.replace('labs/LAB/checkpointing.py ./', './')
+                  text = text.replace('ENV SAT_LAB_PROFILE=' + profile, 'ENV SAT_LAB_PROFILE=PROFILE')
+                  return text.replace('CMD ["python", "/work/checkpointing.py"]', 'CMD ["python", "/work/train.py"]')
+              profile = {'02-ynat':'ynat', '03-fashion':'fashion', '04-ynat-resume':'ynat-resume'}[name]
+              assert normalized_docker(lab / 'Dockerfile', name, profile) == normalized_docker(base / 'Dockerfile', '01-demo-main', 'demo-main'), name
               for line in (lab / 'requirements-train.lock').read_text().splitlines():
                   assert re.fullmatch(r'[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+', line), (name, line)
           print('Four-file lab boundary, shared modules, Dockerfiles and fixed versions verified.')
@@ -46,7 +53,7 @@ jobs:
           done
       - name: Build with the validated YNAT runtime
         run: |
-          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" labs/02-ynat
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/SCPv2/sat-training-labs" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" -f labs/02-ynat/Dockerfile .
       - name: Verify SAT full and smoke commands
         run: |
           set -euo pipefail
@@ -73,6 +80,10 @@ jobs:
           docker run --rm --entrypoint python "$IMAGE" /work/preflight.py --help
           docker run --rm --entrypoint python "$IMAGE" /lesson/train.py --task text --show-config |
             jq -e '.input_source.bundle == "object-storage"'
+      - name: Verify startup wrapper
+        run: |
+          docker run --rm "$IMAGE" python /work/train.py --help
+          docker run --rm --entrypoint python "$IMAGE" -c 'import json,pathlib; p=pathlib.Path("/opt/sat"); c=json.loads((p/"catalog.json").read_text()); assert len(c["dataset_revision"])==40; compile((p/"bootstrap.py").read_text(),"bootstrap.py","exec")'
       - name: Publish YNAT image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

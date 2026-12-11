@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "repository": "SCPv2/sat-training-labs",
+  "dataset_revision": "3205d5b872e2fbdcbafc6841e35583016fa4fb36",
+  "model": {
+    "id": "google/gemma-4-E2B-it",
+    "revision": "3e22461f65e89153144f8adb70e3b8c2cc9845a7",
+    "files": {
+      "chat_template.jinja": {
+        "size": 18569,
+        "sha256": "0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5"
+      },
+      "config.json": {
+        "size": 4954,
+        "sha256": "1b28f3d2c3100f6c594754b81107428bd7b822a7f48272ca681dae9d2ec38330"
+      },
+      "generation_config.json": {
+        "size": 208,
+        "sha256": "d4226bbe3117d2d253ba4609720ba82c6c4ce4627a9a6ae05387c78983ac03de"
+      },
+      "model.safetensors": {
+        "size": 10246621918,
+        "sha256": "2db5482b20d746879bb3ef79b5203e9075a2e2b98f54ec7c2f281c1477ddc550"
+      },
+      "processor_config.json": {
+        "size": 1689,
+        "sha256": "32bdf45d2ad4cc29a0822ddd157a182de76644f0419a6228d151495256e9813c"
+      },
+      "tokenizer.json": {
+        "size": 32169626,
+        "sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f"
+      },
+      "tokenizer_config.json": {
+        "size": 3082,
+        "sha256": "9f4fec4b1dc6ecddf8f4a92e9caea5971c0e67d81309f3f9066a2bee8c362633"
+      }
+    }
+  },
+  "datasets": {
+    "demo-main": {
+      "files": {
+        "train.jsonl": {
+          "path": "datasets/demo-main/train.jsonl",
+          "size": 5406356,
+          "sha256": "1a52f49863c99ad327f7e59bd5abeae04e2b9063ce18049c87787e4b95ea9475"
+        },
+        "validation.jsonl": {
+          "path": "datasets/demo-main/validation.jsonl",
+          "size": 1080849,
+          "sha256": "353e7890330ad551c599750354f0730f00d8fdd956fa4e27541f5fdea85c44db"
+        },
+        "test.jsonl": {
+          "path": "datasets/demo-main/test.jsonl",
+          "size": 1081200,
+          "sha256": "bd97359b3506f39908972bf3409d6a08a468160123340632b9ea1224a1aaf2e7"
+        },
+        "labels.json": {
+          "path": "datasets/demo-main/labels.json",
+          "size": 1848,
+          "sha256": "c29a4d845897460ad80f3b0f6498770a42124387361e43e837dac56889eabbc2"
+        }
+      },
+      "counts": {
+        "train": 2700,
+        "validation": 540,
+        "test": 540
+      },
+      "source": {
+        "repo": "bitext/Bitext-customer-support-llm-chatbot-training-dataset",
+        "revision": "430d1a89bd93bd1fa23c16f29dd53e73f0087443"
+      },
+      "license": "CDLA-Sharing-1.0"
+    },
+    "ynat": {
+      "files": {
+        "manifest.json": {
+          "path": "datasets/ynat/manifest.json",
+          "size": 836,
+          "sha256": "9135d7e85a7e105deb190ffcab1f1af699e486b31f1ef10c1cd95987b52aad24"
+        },
+        "train.jsonl": {
+          "path": "datasets/ynat/train.jsonl",
+          "size": 254467,
+          "sha256": "afc1f189bf757efb5efdb24c2364349e3d4fbd92948bba91c6d8b32abf673c10"
+        },
+        "val.jsonl": {
+          "path": "datasets/ynat/val.jsonl",
+          "size": 50877,
+          "sha256": "aa438a8d7ad5f39b2525d62903d056a1147841c3e80d4f8d1fd5ba335ccd202b"
+        },
+        "test.jsonl": {
+          "path": "datasets/ynat/test.jsonl",
+          "size": 85620,
+          "sha256": "7a8d374ddb0876ee8ad8e4f9297ee636244ae377bb0a25759b548bf7b80e4df5"
+        }
+      },
+      "counts": {
+        "train": 2100,
+        "val": 420,
+        "test": 700
+      },
+      "source": {
+        "repo": "klue/klue",
+        "revision": "349481ec73fff722f88e0453ca05c77a447d967c"
+      },
+      "license": "CC-BY-SA-4.0"
+    },
+    "fashion": {
+      "files": {
+        "manifest.json": {
+          "path": "datasets/fashion/manifest.json",
+          "size": 842,
+          "sha256": "743096340a3a60cc711f72bf16829ddda2c9de055c657654da60e540e3cc8cbb"
+        },
+        "train.npz": {
+          "path": "datasets/fashion/train.npz",
+          "size": 5231538,
+          "sha256": "341f8cebe4ee5c2dbfee2cae899f8b67cff711a45f8840a30319cb77a36f490e"
+        },
+        "val.npz": {
+          "path": "datasets/fashion/val.npz",
+          "size": 652997,
+          "sha256": "a41a814d155fa5bc8f65beee515830288ad8302d086d7b6f39cc08b2fd0658fd"
+        },
+        "test.npz": {
+          "path": "datasets/fashion/test.npz",
+          "size": 878274,
+          "sha256": "44960b6dacdb57c24d573d260042082e93049a59766f0fbeb5afa65775310355"
+        }
+      },
+      "counts": {
+        "train": 12000,
+        "val": 1500,
+        "test": 2000
+      },
+      "source": {
+        "repo": "zalandoresearch/fashion-mnist"
+      },
+      "license": "MIT"
+    }
+  }
+}

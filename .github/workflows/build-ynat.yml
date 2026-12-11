@@ -18,7 +18,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify lab layout
-        run: python scripts/check-lab-layout.py
+        run: |
+          python - <<'PY'
+          """Verify the four allowed per-lab differences before publishing images."""
+          from pathlib import Path
+          import re
+          
+          root = Path('labs')
+          base = root / '01-demo-main'
+          allowed = {'train.py', 'checkpointing.py', 'requirements-train.lock', 'Dockerfile'}
+          base_files = {p.name for p in base.iterdir() if p.is_file()}
+          for name in ('02-ynat', '03-fashion', '04-ynat-resume'):
+              lab = root / name
+              lab_files = {p.name for p in lab.iterdir() if p.is_file()}
+              for filename in base_files | lab_files:
+                  if filename not in allowed:
+                      assert (base / filename).read_bytes() == (lab / filename).read_bytes(), (name, filename)
+              assert (lab / 'Dockerfile').read_text().replace(' train.py checkpointing.py ./', ' train.py ./') == (base / 'Dockerfile').read_text(), name
+              for line in (lab / 'requirements-train.lock').read_text().splitlines():
+                  assert re.fullmatch(r'[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+', line), (name, line)
+          print('Four-file lab boundary, shared modules, Dockerfiles and fixed versions verified.')
+          PY
       - name: Verify shared entrypoint and modules
         run: |
           for file in settings.py storage.py run.sh preflight.py; do

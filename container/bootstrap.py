@@ -206,11 +206,11 @@ def training_command(command):
         value = arguments[index]
         if value == "--bootstrap-only":
             index += 1
-        elif value in ("--storage-uri", "--s3-endpoint-url", "--s3-region"):
+        elif value in ("--storage-uri", "--s3-endpoint-url", "--s3-region", "--output-uri", "--checkpoint-uri"):
             if index + 1 >= len(arguments):
                 raise ValueError("Missing value for " + value)
             index += 2
-        elif any(value.startswith(flag + "=") for flag in ("--storage-uri", "--s3-endpoint-url", "--s3-region")):
+        elif any(value.startswith(flag + "=") for flag in ("--storage-uri", "--s3-endpoint-url", "--s3-region", "--output-uri", "--checkpoint-uri")):
             index += 1
         else:
             cleaned.append(value)
